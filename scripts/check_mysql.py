@@ -65,7 +65,7 @@ def main() -> int:
         version, user, cur_db = cur.fetchone()
         print(f"连接      : 成功（MySQL {version}，用户 {user}，库 {cur_db}）")
         cur.execute("show tables")
-        tables = [list(r.values())[0] for r in cur.fetchall()]
+        tables = [r[0] for r in cur.fetchall()]
         print(f"表        : {', '.join(tables) if tables else '（空，需要执行 deploy/mysql/schema.sql）'}")
 
     # 写入测试：建一张临时表再删掉，不碰业务数据
