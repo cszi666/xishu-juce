@@ -70,6 +70,15 @@ SQLENS_LLM_MODEL=deepseek-chat
 任何 **OpenAI 兼容**的 `/chat/completions` 接口都可以：DeepSeek、通义千问兼容模式、
 本地 Ollama（`http://127.0.0.1:11434/v1`）、vLLM、OneAPI 等。换模型不改一行代码。
 
+选型依据、比价与轻量模型（含 7B 本地模型在 CPU 上的实测速度参考）见
+[docs/model-selection.md](<docs/model-selection.md>)。
+
+拿到 key 后先跑自检，确认 key、模型名、SQL 生成、护栏都正常：
+
+```powershell
+.\.venv\Scripts\python scripts\check_llm.py
+```
+
 ---
 
 ## 4. 元数据库：SQLite（默认）或本机 MySQL
@@ -222,7 +231,20 @@ location /api/chat {
 
 ---
 
-## 11. 已知限制（写进论文"不足与展望"）
+## 11. 版本备份（Git / GitHub）
+
+```powershell
+git log --oneline              # 看提交
+git status                     # 看改动
+git add -A
+git commit -m "feat: 说明这次改了什么"
+git push -u origin main        # 首次推送需要先在 GitHub 建好空仓库
+```
+
+`.gitignore` 已排除 `.venv/`、`data/`、`wheels/`、`.env` 等不该进仓库的东西，
+仓库体积约 60 KB。提交前请确认 `.env` 没有被误加（里面有 API key）。
+
+## 12. 已知限制（写进论文"不足与展望"）
 
 - mock 规则引擎只覆盖常见的聚合/分组/趋势问法，不是通用 NL2SQL；
 - 只支持单表为主的查询，多表 JOIN 依赖模型自身能力，未做关系推断；
