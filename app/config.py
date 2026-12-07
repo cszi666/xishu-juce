@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     eval_file: Path = BASE_DIR / "evalsets" / "demo_evalset.jsonl"
     log_level: str = "INFO"
 
+    # 元数据库：留空用 SQLite；填 mysql://user:pass@127.0.0.1:3306/sqlens 则用本机 MySQL
+    meta_dsn: str = ""
+
     # LLM：mock 不需要任何密钥，适合离线开发与答辩兜底
     llm_mode: str = "mock"  # mock | live
     llm_base_url: str = "https://api.deepseek.com/v1"

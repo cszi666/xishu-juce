@@ -49,6 +49,7 @@ def health() -> dict:
         "status": "ok",
         "llm_mode": "live" if (settings.llm_mode == "live" and settings.llm_api_key) else "mock",
         "model": settings.llm_model if settings.llm_mode == "live" else "mock-rule-engine",
+        "meta_backend": store.backend_name(),
         "max_rows": settings.max_rows,
         "max_repair_attempts": settings.max_repair_attempts,
         "stats": store.stats(),

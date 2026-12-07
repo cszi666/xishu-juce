@@ -72,7 +72,43 @@ SQLENS_LLM_MODEL=deepseek-chat
 
 ---
 
-## 4. 目录结构
+## 4. 元数据库：SQLite（默认）或本机 MySQL
+
+运行时有两套存储，职责不同，不要混淆：
+
+| 存储 | 存什么 | 默认 |
+|---|---|---|
+| DuckDB（每个数据源一个 `.duckdb` 文件） | 用户上传的**业务数据**，查询就在它上面跑 | 必有 |
+| SQLite / MySQL | 应用自身的**元数据**：数据源登记、执行轨迹、评测报告 | SQLite，可切 MySQL |
+
+用 MySQL 的好处是能在 Navicat 里直接看表、出 ER 图、写进论文的“数据库设计”章节。
+
+### 切到本机 MySQL
+
+```powershell
+# 1) 启动服务（需要管理员权限的终端）
+net start MySQL80
+
+# 2) 建库建表（脚本会建 sqlens 库、三张表，并自检连通性）
+.\.venv\Scripts\python scripts\init_mysql.py --dsn "mysql://root:你的密码@127.0.0.1:3306/sqlens" --write-env
+
+# 3) 重启服务
+.\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
+```
+
+`GET /api/health` 里的 `meta_backend` 会从 `sqlite` 变成 `mysql`。
+
+也可以不用脚本：在 Navicat 里新建名为 `sqlens` 的库，然后执行
+[deploy/mysql/schema.sql](<deploy/mysql/schema.sql>)。表结构：
+
+- `datasource`：一次上传一行，`profile_json` 存字段剖析结果；
+- `trace`：一条提问一行，`sql_text` 是最终 SQL，`steps_json` 是各阶段耗时；
+- `eval_run`：一次评测一行，`report_json` 是准确率与失败用例。
+
+> 生产/答辩环境建议单独建一个只有 `SELECT/INSERT/UPDATE/DELETE` 权限的账号，
+> schema.sql 末尾有注释好的 SQL。
+
+## 5. 目录结构
 
 ```
 sqlens/
@@ -97,7 +133,7 @@ sqlens/
 
 ---
 
-## 5. 接口一览
+## 6. 接口一览
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -114,7 +150,7 @@ sqlens/
 
 ---
 
-## 6. 三个设计决定（答辩时会被问）
+## 7. 三个设计决定（答辩时会被问）
 
 1. **不信任模型生成的 SQL。** 所有 SQL 进执行层前必须过 `guard.py`：
    只允许单条 `SELECT/WITH`；只能访问当前数据源里真实存在的表；
@@ -127,7 +163,7 @@ sqlens/
 
 ---
 
-## 7. 云端部署（答辩前）
+## 8. 云端部署（答辩前）
 
 本地开发不需要 Docker；部署时用：
 
@@ -155,7 +191,7 @@ location /api/chat {
 
 ---
 
-## 8. 测试
+## 9. 测试
 
 ```powershell
 .\.venv\Scripts\python -m pytest tests -q -p no:cacheprovider
@@ -164,7 +200,7 @@ location /api/chat {
 覆盖：护栏拦截（9 类危险语句 + 文件函数 + 跨库 + CTE）、上传剖析、编排链路、
 纠错路径、SSE 契约、trace 查询、评测报告。当前 33 项全部通过。
 
-## 9. 本机环境说明（沙箱限制与离线安装）
+## 10. 本机环境说明（沙箱限制与离线安装）
 
 这台机器有三个与代码无关、但会挡住新手的坑，记录在此以免重复踩：
 
@@ -186,7 +222,7 @@ location /api/chat {
 
 ---
 
-## 9. 已知限制（写进论文"不足与展望"）
+## 11. 已知限制（写进论文"不足与展望"）
 
 - mock 规则引擎只覆盖常见的聚合/分组/趋势问法，不是通用 NL2SQL；
 - 只支持单表为主的查询，多表 JOIN 依赖模型自身能力，未做关系推断；

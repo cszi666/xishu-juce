@@ -19,8 +19,5 @@ def get_trace(trace_id: str) -> dict:
 
 @router.get("/traces")
 def list_traces(limit: int = 20) -> dict:
-    # 骨架阶段只做轻量实现：最近 20 条由 SQLite 直接取
-    items = []
-    for ds in store.list_datasources()[:1]:
-        items.append({"datasource_id": ds["id"], "datasource": ds["name"]})
-    return {"items": items, "note": "列表接口在 P1 完善为分页查询", "limit": limit}
+    rows = store.recent_traces(limit=min(max(limit, 1), 200))
+    return {"items": rows}
