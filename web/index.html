@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>SQLens 数镜 · 数据分析</title>
+<title>析数俱测 · 基于 API 的数据分析与测试系统</title>
 <!-- 唯一外部依赖：ECharts CDN（缺失时降级为表格） -->
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
 <style>
@@ -166,7 +166,7 @@ button{font:inherit;cursor:pointer}
   <!-- ===== 左栏 ===== -->
   <aside class="left" id="left">
     <div>
-      <div class="brand">SQLens 数镜</div>
+      <div class="brand">析数俱测</div>
       <div class="status" id="status" title="正在检查模型连接"><span class="dot off" id="statusDot"></span><span id="statusText">连接中…</span></div>
     </div>
     <button class="btn primary wide" id="uploadBtn" type="button">上传数据</button>
@@ -438,7 +438,7 @@ function resetTrace() { state.trace = []; renderTrace(); }
 function renderAiMessage(data) {
   const msg = h('div', 'msg ai');
   const explanation = data.explanation || (!Number(data.row_count) ? '本次查询没有返回数据。' : '');
-  msg.innerHTML = `<div class="msg-meta">SQLens · ${clock()}</div><div class="bubble">${explanation ? `<p class="explain">${esc(explanation)}</p>` : ''}<div class="result"></div></div>`;
+  msg.innerHTML = `<div class="msg-meta">析数俱测 · ${clock()}</div><div class="bubble">${explanation ? `<p class="explain">${esc(explanation)}</p>` : ''}<div class="result"></div></div>`;
   msg._data = { ...data, columns: data.columns || [], rows: data.rows || [] };
   msg._chartSpec = data.chart || null; msg._resultWrap = msg.querySelector('.result'); msg._chart = null;
   renderResult(msg); appendMessage(msg); state.lastResultMsg = msg;

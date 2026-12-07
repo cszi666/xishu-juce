@@ -27,7 +27,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 settings = get_settings()
 
 app = FastAPI(
-    title="SQLens API",
+    title="析数俱测 API",
     version="0.1.0",
     description="自然语言数据分析：上传数据 → 中文提问 → SQL → 图表 → 轨迹与评测",
 )
