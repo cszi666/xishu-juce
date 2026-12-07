@@ -1,0 +1,167 @@
+# -*- coding: utf-8 -*-
+"""NL2SQL 编排：检索 → 生成 → 护栏 → 执行 → 纠错（≤ N 次）→ 结论。
+
+这一层是整个作品的核心，也是答辩时要逐行讲清楚的部分。
+它刻意保持“可读的直线逻辑”，不使用黑盒 Agent：
+每一步都写入 trace，前端与评测共用同一条链路。
+"""
+from __future__ import annotations
+
+import time
+from typing import Callable
+
+from app import store
+from app.chart import recommend
+from app.config import get_settings
+from app.duck import QueryError, QueryTimeout, execute
+from app.guard import validate
+from app.llm import LLMError, estimate_cost, get_llm
+
+Emit = Callable[[dict], None]
+
+
+class PipelineError(Exception):
+    pass
+
+
+def select_tables(profile: dict, question: str) -> list[dict]:
+    """检索：表少时全给，表多时按问题里的关键词打分。"""
+    s = get_settings()
+    tables = profile.get("tables", [])
+    if len(tables) <= s.max_tables_in_prompt:
+        return tables
+
+    q = question.lower()
+
+    def score(table: dict) -> int:
+        hits = 0
+        if table["name"].lower() in q:
+            hits += 5
+        for col in table["columns"]:
+            if col["name"].lower() in q:
+                hits += 3
+            samples = col.get("samples") or []
+            if any(str(v) and str(v).lower() in q for v in samples):
+                hits += 2
+        return hits
+
+    ranked = sorted(tables, key=score, reverse=True)
+    picked = [t for t in ranked if score(t) > 0][: s.max_tables_in_prompt]
+    return picked or ranked[: s.max_tables_in_prompt]
+
+
+def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
+    emit = emit or (lambda _evt: None)
+    s = get_settings()
+    started = time.perf_counter()
+    steps: list[dict] = []
+    tokens = {"prompt": 0, "completion": 0}
+    attempts = 0
+
+    def record(stage: str, message: str, data: dict | None = None, duration_ms: int = 0) -> None:
+        steps.append({"stage": stage, "message": message, "duration_ms": duration_ms})
+        emit({"event": "stage", "stage": stage, "message": message, "data": data or {}})
+
+    # --- 1. 检索 ---------------------------------------------------------
+    t = time.perf_counter()
+    catalog = select_tables(ds["profile"], question)
+    if not catalog:
+        raise PipelineError("当前数据源没有可用的表")
+    n_cols = sum(len(tb["columns"]) for tb in catalog)
+    record("retrieve", f"命中 {len(catalog)} 张表 / {n_cols} 个字段",
+           {"tables": [tb["name"] for tb in catalog]},
+           int((time.perf_counter() - t) * 1000))
+
+    allowed = [tb["name"] for tb in catalog]
+    llm = get_llm()
+
+    # --- 2..N 生成 + 校验 + 执行，失败则带着错误重试 --------------------
+    sql: str | None = None
+    result: dict | None = None
+    error_note: str | None = None
+    previous_sql: str | None = None
+    last_error: str | None = None
+
+    for attempt in range(1, s.max_repair_attempts + 2):
+        attempts = attempt
+        t = time.perf_counter()
+        try:
+            generated = llm.generate_sql(question, catalog, error_note, previous_sql)
+        except LLMError as exc:
+            record("error", f"模型调用失败：{exc}")
+            raise PipelineError(str(exc)) from exc
+        gen_ms = int((time.perf_counter() - t) * 1000)
+        tokens["prompt"] += generated.prompt_tokens
+        tokens["completion"] += generated.completion_tokens
+
+        check = validate(generated.text, allowed)
+        if not check["ok"]:
+            last_error = check["reason"]
+            record("retry", f"第 {attempt} 次生成被护栏拦截：{check['reason']}",
+                   {"attempt": attempt, "sql": generated.text[:400]}, gen_ms)
+            error_note, previous_sql = check["reason"], generated.text
+            continue
+
+        candidate = check["sql"]
+        record("generate", "已生成 SQL", {"sql": candidate, "attempt": attempt}, gen_ms)
+
+        t = time.perf_counter()
+        record("validate", "只读校验通过", {"ok": True},
+               int((time.perf_counter() - t) * 1000))
+
+        t = time.perf_counter()
+        try:
+            result = execute(ds["db_path"], candidate)
+        except (QueryError, QueryTimeout) as exc:
+            last_error = str(exc)
+            record("retry", f"执行失败，准备第 {attempt} 次纠错：{str(exc)[:120]}",
+                   {"attempt": attempt}, int((time.perf_counter() - t) * 1000))
+            error_note, previous_sql = str(exc), candidate
+            continue
+
+        sql = candidate
+        record("execute", f"执行完成 {result['row_count']} 行",
+               {"rows": result["row_count"], "duration_ms": result["duration_ms"]},
+               int((time.perf_counter() - t) * 1000))
+        break
+
+    if result is None or sql is None:
+        latency = int((time.perf_counter() - started) * 1000)
+        store.save_trace(store.new_id("tr"), ds["id"], question, previous_sql, "failed",
+                         latency, tokens, estimate_cost(tokens["prompt"], tokens["completion"]), steps)
+        raise PipelineError(f"连续 {attempts} 次未能得到可执行结果：{last_error or '未知错误'}")
+
+    # --- 结论 ------------------------------------------------------------
+    t = time.perf_counter()
+    try:
+        explanation = llm.explain(question, result["columns"], result["rows"]).text
+    except Exception:  # 结论失败不影响主流程
+        explanation = ""
+    tokens["prompt"] += 0
+    record("explain", "已生成结论", {}, int((time.perf_counter() - t) * 1000))
+
+    chart = recommend(result["columns"], result["rows"], question)
+    record("chart", f"推荐图表：{chart['type'] if chart else '表格'}", {"chart": chart})
+
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    cost = estimate_cost(tokens["prompt"], tokens["completion"])
+    trace_id = store.new_id("tr")
+    store.save_trace(trace_id, ds["id"], question, sql, "ok", latency_ms, tokens, cost, steps)
+
+    return {
+        "trace_id": trace_id,
+        "datasource_id": ds["id"],
+        "question": question,
+        "sql": sql,
+        "columns": result["columns"],
+        "rows": result["rows"],
+        "row_count": result["row_count"],
+        "truncated": result["truncated"],
+        "chart": chart,
+        "explanation": explanation,
+        "latency_ms": latency_ms,
+        "tokens": tokens,
+        "cost_usd": round(cost, 6),
+        "attempts": attempts,
+        "steps": steps,
+    }

@@ -1,0 +1,309 @@
+# -*- coding: utf-8 -*-
+"""LLM 提供方：live 走 OpenAI 兼容接口，mock 走本地规则（离线答辩兜底）。
+
+抽象只有两个方法，是为了让“换模型”不影响编排层：
+    generate_sql(question, catalog, error_note, previous_sql) -> LLMResult
+    explain(question, columns, rows) -> LLMResult
+以后接 Vanna / LangChain 时，也只是换一个 BaseLLM 的实现。
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+import httpx
+
+from app.config import get_settings
+
+
+@dataclass
+class LLMResult:
+    text: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+class LLMError(Exception):
+    pass
+
+
+class BaseLLM:
+    name = "base"
+
+    def generate_sql(self, question: str, catalog: list[dict], error_note: str | None = None,
+                     previous_sql: str | None = None) -> LLMResult:
+        raise NotImplementedError
+
+    def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
+        raise NotImplementedError
+
+
+# ---------------------------------------------------------------- live
+def _catalog_text(catalog: list[dict]) -> str:
+    lines = []
+    for table in catalog:
+        lines.append(f'表 {table["name"]}（约 {table["rows"]} 行）')
+        for col in table["columns"]:
+            bits = [f'  - "{col["name"]}" {col["type"]}']
+            if col.get("distinct") is not None:
+                bits.append(f'基数 {col["distinct"]}')
+            if col.get("samples"):
+                sample = "、".join(col["samples"][:5])
+                bits.append(f'样例：{sample}')
+            lines.append("，".join(bits))
+    return "\n".join(lines)
+
+
+SYSTEM_PROMPT = """你是一个严谨的数据分析助手，把中文问题翻译成 DuckDB SQL。
+
+规则：
+1. 只输出一条 SELECT 查询，不要输出解释、不要用 markdown 代码块。
+2. 只能使用给定的表和字段，字段名必须与给定完全一致，不要臆造字段。
+3. 中文标识符用双引号包裹，例如 AS "订单数"。
+4. 明细类查询请加 LIMIT 200；聚合结果按数值倒序并 LIMIT 50。
+5. 时间范围不明确时，不要擅自加时间过滤。
+6. 需要计算比率时用 CAST(... AS DOUBLE) 避免整数除法。
+7. 注释一律不写。"""
+
+FEW_SHOT = """示例：
+表 orders（约 1200 行）
+  - "region" VARCHAR，基数 5，样例：华东、华南
+  - "amount" DOUBLE
+  - "created_at" TIMESTAMP
+问题：各区域的销售额是多少？
+SQL：SELECT "region" AS "区域", SUM("amount") AS "销售额" FROM orders GROUP BY 1 ORDER BY 2 DESC LIMIT 50"""
+
+
+class OpenAICompatibleLLM(BaseLLM):
+    name = "live"
+
+    def __init__(self) -> None:
+        self.s = get_settings()
+
+    def _chat(self, system: str, user: str) -> LLMResult:
+        s = self.s
+        if not s.llm_api_key:
+            raise LLMError("未配置 SQLENS_LLM_API_KEY，无法调用在线模型")
+        payload = {
+            "model": s.llm_model,
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": user}],
+            "temperature": s.llm_temperature,
+        }
+        try:
+            with httpx.Client(timeout=s.llm_timeout_s) as client:
+                resp = client.post(
+                    f"{s.llm_base_url.rstrip('/')}/chat/completions",
+                    headers={"Authorization": f"Bearer {s.llm_api_key}"},
+                    json=payload,
+                )
+        except httpx.HTTPError as exc:
+            raise LLMError(f"调用模型失败：{exc}") from exc
+        if resp.status_code >= 400:
+            raise LLMError(f"模型返回 {resp.status_code}：{resp.text[:200]}")
+        data = resp.json()
+        text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "") or ""
+        usage = data.get("usage") or {}
+        return LLMResult(
+            text=text.strip(),
+            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0),
+        )
+
+    def generate_sql(self, question: str, catalog: list[dict], error_note: str | None = None,
+                     previous_sql: str | None = None) -> LLMResult:
+        parts = [_catalog_text(catalog), "", FEW_SHOT, "", f"问题：{question}"]
+        if previous_sql:
+            parts += ["", "上一次生成的 SQL 执行失败：", previous_sql,
+                      f"错误信息：{error_note or '未知错误'}", "请修正后重新生成，只输出 SQL。"]
+        return self._chat(SYSTEM_PROMPT, "\n".join(parts))
+
+    def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
+        sample = json.dumps(rows[:10], ensure_ascii=False)
+        user = (f"问题：{question}\n列名：{columns}\n前若干行结果：{sample}\n"
+                "请用一句中文（不超过 60 字）概括这个结果说明了什么，不要输出 SQL。")
+        return self._chat("你是数据分析师，用一句话给出结论，不要输出 SQL。", user)
+
+
+# ---------------------------------------------------------------- mock
+NUMERIC_HINTS = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "HUGEINT", "BIGINT", "NUMERIC")
+DATE_HINTS = ("DATE", "TIMESTAMP", "TIME")
+
+# 中文语义 → 字段名片段：让离线规则也能听懂“销售额”“人数”这类说法
+NUMERIC_SEMANTIC = [
+    (("销售额", "金额", "营收", "收入", "单价", "价格"), ("金额", "amount", "price", "revenue", "sales")),
+    (("数量", "件数", "销量"), ("数量", "quantity", "qty")),
+    (("成绩", "分数", "得分"), ("成绩", "score", "grade")),
+    (("学分",), ("学分", "credit")),
+]
+CATEGORY_SEMANTIC = [
+    (("区域", "地区", "省份", "城市"), ("区域", "地区", "region", "province", "city")),
+    (("渠道", "来源"), ("渠道", "channel", "source")),
+    (("品类", "类别", "分类"), ("品类", "类别", "category")),
+    (("课程", "科目"), ("课程", "course", "subject")),
+    (("年级",), ("年级", "grade", "year")),
+]
+DATE_SEMANTIC = (("日期", "时间", "每天", "每月", "按月", "月份"), ("日期", "时间", "date", "time", "month"))
+COUNT_WORDS = ("多少条", "多少笔", "多少门", "多少单", "订单数", "订单量", "记录数",
+               "人数", "条数", "次数", "笔数", "几个")
+
+
+class MockLLM(BaseLLM):
+    """离线规则引擎：足够跑通演示与测试，也能在断网答辩时顶上。
+
+    它不是“假装聪明”，而是明确标注为离线模拟，前端会显示橙色状态点。
+    """
+
+    name = "mock"
+
+    def __init__(self) -> None:
+        self._calls = 0
+
+    def generate_sql(self, question: str, catalog: list[dict], error_note: str | None = None,
+                     previous_sql: str | None = None) -> LLMResult:
+        self._calls += 1
+        sql = self._build(question, catalog, self._calls)
+        tokens = max(8, len(question) // 2 + 40)
+        return LLMResult(text=sql, prompt_tokens=tokens, completion_tokens=max(8, len(sql) // 3))
+
+    # -- 选字段 -----------------------------------------------------------
+    @staticmethod
+    def _pick(pool: list[dict], semantic: list[tuple], q: str) -> dict | None:
+        if not pool:
+            return None
+        by_name = [c for c in pool if c["name"].lower() in q.lower()]
+        if by_name:
+            return by_name[0]
+        for keywords, fragments in semantic:
+            if any(k in q for k in keywords):
+                for col in pool:
+                    if any(f in col["name"].lower() for f in fragments):
+                        return col
+        return None
+
+    def _build(self, question: str, catalog: list[dict], call_no: int) -> str:
+        if not catalog:
+            return "SELECT 1 AS ok"
+        table = catalog[0]
+        tname = table["name"]
+        cols = table["columns"]
+        qt = f'"{tname}"'
+        q = question
+
+        # 演示“自纠错”：第一轮故意用一个不存在的字段，触发执行报错后重试
+        if "重试演示" in q and call_no == 1:
+            return f'SELECT "no_such_column" FROM {qt} LIMIT 10'
+
+        numeric = [c for c in cols if any(h in c["type"].upper() for h in NUMERIC_HINTS)]
+        dates = [c for c in cols if any(h in c["type"].upper() for h in DATE_HINTS)]
+        cats = [c for c in cols if c not in numeric and c not in dates]
+
+        target_date = self._pick(dates, [DATE_SEMANTIC], q) or (dates[0] if dates else None)
+        target_num = self._pick(numeric, NUMERIC_SEMANTIC, q) or (numeric[0] if numeric else None)
+        target_cat = self._pick(cats, CATEGORY_SEMANTIC, q) or (cats[0] if cats else None)
+        wants_count = any(w in q for w in COUNT_WORDS)
+
+        limit_match = re.search(r"(前|top)\s*(\d+)", q, re.I)
+        top_n = max(int(limit_match.group(2)) if limit_match else 10, 5)
+
+        def agg(force_sum: bool = False, grouped: bool = False) -> str:
+            if wants_count and not force_sum:
+                return "COUNT(*)"
+            if target_num is None:
+                return "COUNT(*)"
+            col = f'CAST("{target_num["name"]}" AS DOUBLE)'
+            if any(k in q for k in ("平均", "均值")):
+                return f"ROUND(AVG({col}), 2)"
+            # 分组/排名语境里的“最高”是在排座次，聚合仍应是求和
+            if not grouped and any(k in q for k in ("最大", "最高")):
+                return f"ROUND(MAX({col}), 2)"
+            if not grouped and any(k in q for k in ("最小", "最低")):
+                return f"ROUND(MIN({col}), 2)"
+            return f"ROUND(SUM({col}), 2)"
+
+        alias = "记录数" if agg() == "COUNT(*)" else "合计"
+
+        # 趋势
+        if any(k in q for k in ("趋势", "变化", "走势", "每月", "按月")) and target_date:
+            return (f"SELECT date_trunc('month', CAST(\"{target_date['name']}\" AS TIMESTAMP)) AS \"月份\", "
+                    f"{agg(grouped=True)} AS \"{alias}\" FROM {qt} GROUP BY 1 ORDER BY 1 LIMIT 60")
+
+        # 分组
+        if target_cat and any(k in q for k in ("各", "按", "每个", "分别", "不同", "分布")):
+            return (f'SELECT "{target_cat["name"]}" AS "类别", {agg(grouped=True)} AS "{alias}" FROM {qt} '
+                    f"GROUP BY 1 ORDER BY 2 DESC LIMIT 50")
+
+        # 排名
+        if any(k in q for k in ("最高", "最大", "最多", "top", "前几", "排名")):
+            key = target_cat or target_num
+            if key is not None:
+                return (f'SELECT "{key["name"]}" AS "名称", {agg(grouped=True)} AS "{alias}" FROM {qt} '
+                        f"GROUP BY 1 ORDER BY 2 DESC LIMIT {top_n}")
+
+        # 单值聚合
+        if wants_count or any(k in q for k in ("多少", "几")):
+            if agg() == "COUNT(*)":
+                return f'SELECT COUNT(*) AS "记录数" FROM {qt}'
+        if target_num and any(k in q for k in ("平均", "均值")):
+            return f'SELECT {agg(True)} AS "平均值" FROM {qt}'
+        if target_num and any(k in q for k in ("总和", "合计", "总额", "求和")):
+            return f'SELECT {agg(True)} AS "合计" FROM {qt}'
+
+        # 兜底：优先给“分类 + 合计”，比 SELECT * 更像分析
+        if target_cat and numeric:
+            num = target_num or numeric[0]
+            return (f'SELECT "{target_cat["name"]}" AS "类别", '
+                    f'ROUND(SUM(CAST("{num["name"]}" AS DOUBLE)), 2) AS "合计" '
+                    f"FROM {qt} GROUP BY 1 ORDER BY 2 DESC LIMIT 30")
+        return f"SELECT * FROM {qt} LIMIT 20"
+
+    # -- 结论 -------------------------------------------------------------
+    def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
+        text = _template_explain(columns, rows)
+        return LLMResult(text=text, prompt_tokens=20, completion_tokens=len(text) // 2)
+
+
+def _template_explain(columns: list[str], rows: list[list]) -> str:
+    if not rows:
+        return "查询没有返回数据，可能是筛选条件过严，或该口径下确实没有记录。"
+    if len(rows) == 1 and columns:
+        cell = rows[0][0]
+        if isinstance(cell, (int, float)):
+            return f"统计结果为 {_fmt(cell)}。"
+        return "查询返回 1 行结果。"
+    numeric_idx = [i for i, _ in enumerate(columns)
+                   if any(isinstance(r[i], (int, float)) for r in rows[:5])]
+    if numeric_idx and len(rows) > 1:
+        idx = numeric_idx[-1]
+        best = max(rows, key=lambda r: (r[idx] if isinstance(r[idx], (int, float)) else float("-inf")))
+        name = best[0] if len(columns) > 1 else "该项"
+        return f"共 {len(rows)} 组，{name} 最高，为 {_fmt(best[idx])}，可进一步按时间或维度拆解。"
+    return f"查询返回 {len(rows)} 行结果。"
+
+
+def _fmt(value) -> str:
+    if isinstance(value, float):
+        return f"{value:,.2f}".rstrip("0").rstrip(".")
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def get_llm() -> BaseLLM:
+    s = get_settings()
+    if s.llm_mode.lower() == "live" and s.llm_api_key:
+        return OpenAICompatibleLLM()
+    return MockLLM()
+
+
+def estimate_cost(prompt_tokens: int, completion_tokens: int) -> float:
+    s = get_settings()
+    if s.llm_mode.lower() != "live":
+        return 0.0
+    return (prompt_tokens * s.price_in_usd_per_mtok +
+            completion_tokens * s.price_out_usd_per_mtok) / 1_000_000

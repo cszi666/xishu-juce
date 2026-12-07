@@ -1,0 +1,238 @@
+# -*- coding: utf-8 -*-
+"""DuckDB 执行层：上传落库、结构剖析、受限查询。
+
+设计要点：
+- 每个数据源一个独立 .duckdb 文件，互不影响，删掉文件就等于删掉数据；
+- 上传后立刻剖析（行数、类型、空值率、基数、样例值），剖析结果同时是
+  提示词上下文与前端展示的唯一来源；
+- 所有用户可见的查询都走 execute()，统一施加行数上限、内存上限与超时。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+import threading
+import time
+import uuid
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from app.config import get_settings
+
+
+class QueryTimeout(Exception):
+    pass
+
+
+class QueryError(Exception):
+    pass
+
+
+def safe_ident(name: str) -> str:
+    """把文件名转成安全的表名：只留字母数字下划线，首字符不能是数字。"""
+    s = re.sub(r"[^0-9A-Za-z_]+", "_", name).strip("_").lower()
+    if not s:
+        s = "t"
+    if not (s[0].isalpha() or s[0] == "_"):
+        s = f"t_{s}"
+    return s[:60]
+
+
+def to_jsonable(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (dt.datetime, dt.date, dt.time)):
+        return value.isoformat(sep=" ") if isinstance(value, dt.datetime) else value.isoformat()
+    if isinstance(value, dt.timedelta):
+        return str(value)
+    if isinstance(value, bytes):
+        return value.hex()
+    if isinstance(value, (list, tuple)):
+        return [to_jsonable(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): to_jsonable(v) for k, v in value.items()}
+    return str(value)
+
+
+def _quote_literal(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _connect(db_path: str | Path, read_only: bool = False) -> duckdb.DuckDBPyConnection:
+    s = get_settings()
+    conn = duckdb.connect(str(db_path), read_only=read_only)
+    try:
+        conn.execute(f"SET memory_limit='{s.memory_limit}'")
+        conn.execute(f"SET threads={max(1, int(s.threads))}")
+    except Exception:  # 老版本或受限环境里设置失败不影响主流程
+        pass
+    return conn
+
+
+def _normalize_csv_bytes(data: bytes) -> bytes:
+    """把 GBK/GB18030 的 CSV 统一转成不带 BOM 的 UTF-8。
+
+    DuckDB 的 read_csv_auto 不保证每个版本都支持 encoding 参数，
+    所以编码转换放在进入 DuckDB 之前做，与版本无关。
+    """
+    for encoding in ("utf-8-sig", "utf-8"):
+        try:
+            return data.decode(encoding).lstrip("\ufeff").encode("utf-8")
+        except UnicodeDecodeError:
+            continue
+    for encoding in ("gb18030", "gbk"):
+        try:
+            return data.decode(encoding).encode("utf-8")
+        except UnicodeDecodeError:
+            continue
+    return data  # 实在认不出来就交给 DuckDB 自己判断
+
+
+# ---------------------------------------------------------------- ingest
+def ingest(filename: str, data: bytes) -> tuple[str, dict]:
+    """把上传文件落成 DuckDB 表并返回 (db_path, profile)。"""
+    s = get_settings()
+    lower = filename.lower()
+    if not (lower.endswith(".csv") or lower.endswith(".parquet")):
+        raise QueryError("只支持 CSV 或 Parquet 文件")
+    if not data:
+        raise QueryError("文件为空")
+
+    if lower.endswith(".csv"):
+        data = _normalize_csv_bytes(data)
+
+    token = uuid.uuid4().hex[:12]
+    suffix = ".parquet" if lower.endswith(".parquet") else ".csv"
+    raw_path = s.upload_dir / f"{token}{suffix}"
+    raw_path.write_bytes(data)
+
+    table = safe_ident(Path(filename).stem)
+    db_path = s.ds_dir / f"{token}.duckdb"
+    conn = _connect(db_path)
+    try:
+        if suffix == ".parquet":
+            sql = f'CREATE OR REPLACE TABLE "{table}" AS SELECT * FROM read_parquet({_quote_literal(str(raw_path))})'
+            conn.execute(sql)
+        else:
+            conn.execute(
+                f'CREATE OR REPLACE TABLE "{table}" AS SELECT * FROM '
+                f"read_csv_auto({_quote_literal(str(raw_path))}, header=true, sample_size=20000)"
+            )
+        profile = profile_db(db_path, conn)
+    finally:
+        conn.close()
+    return str(db_path), {"tables": profile, "table_name": table, "file": filename}
+
+
+def profile_db(db_path: str | Path, conn: duckdb.DuckDBPyConnection | None = None) -> list[dict]:
+    own = conn is None
+    if own:
+        conn = _connect(db_path, read_only=True)
+    s = get_settings()
+    try:
+        names = [r[0] for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema='main'").fetchall()]
+        tables = []
+        for name in names:
+            # 用 information_schema 而不是 DESCRIBE：DESCRIBE 的输出列名随版本变化
+            cols = conn.execute(
+                "SELECT column_name, data_type FROM information_schema.columns "
+                "WHERE table_schema='main' AND table_name=? ORDER BY ordinal_position",
+                [name],
+            ).fetchall()
+            rows = conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+            columns = []
+            for col_name, col_type in cols[: s.max_columns_profiled]:
+                try:
+                    nulls, distinct = conn.execute(
+                        f'SELECT COUNT(*)-COUNT("{col_name}"), COUNT(DISTINCT "{col_name}") FROM "{name}"'
+                    ).fetchone()
+                except Exception:
+                    nulls, distinct = None, None
+                samples: list[str] = []
+                if distinct is not None and 0 < distinct <= 50:
+                    try:
+                        samples = [str(r[0]) for r in conn.execute(
+                            f'SELECT DISTINCT "{col_name}" FROM "{name}" '
+                            f'WHERE "{col_name}" IS NOT NULL LIMIT 5').fetchall()]
+                    except Exception:
+                        samples = []
+                columns.append({
+                    "name": col_name,
+                    "type": col_type,
+                    "null_ratio": round(float(nulls) / rows, 3) if rows and nulls is not None else 0.0,
+                    "distinct": int(distinct) if distinct is not None else None,
+                    "samples": samples,
+                })
+            tables.append({"name": name, "rows": rows, "columns": columns})
+        return tables
+    finally:
+        if own:
+            conn.close()
+
+
+# ---------------------------------------------------------------- execute
+def execute(db_path: str | Path, sql: str, max_rows: int | None = None) -> dict:
+    """执行一条已通过护栏的 SQL，返回列名、行、耗时。"""
+    s = get_settings()
+    limit = (max_rows or s.max_rows) + 1  # 多取一行用来判断是否被截断
+    wrapped = f'SELECT * FROM ({sql}) AS _sqlens_sub LIMIT {limit}'
+    started = time.perf_counter()
+
+    conn = _connect(db_path, read_only=True)
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box["rows"] = conn.execute(wrapped).fetchall()
+            box["columns"] = [d[0] for d in conn.description] if conn.description else []
+        except Exception as exc:  # noqa: BLE001
+            box["error"] = exc
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(s.query_timeout_s)
+    if worker.is_alive():
+        try:
+            conn.interrupt()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise QueryTimeout(f"查询超过 {s.query_timeout_s:.0f} 秒被中断，请加过滤条件或缩小范围")
+
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+    if "error" in box:
+        raise QueryError(str(box["error"]))
+
+    raw_rows = box.get("rows", [])
+    truncated = len(raw_rows) > s.max_rows
+    rows = [[to_jsonable(v) for v in row] for row in raw_rows[: s.max_rows]]
+    return {
+        "columns": box.get("columns", []),
+        "rows": rows,
+        "row_count": len(rows),
+        "truncated": truncated,
+        "duration_ms": int((time.perf_counter() - started) * 1000),
+    }
+
+
+def sample_rows(db_path: str | Path, table: str, limit: int = 3) -> list[list[Any]]:
+    try:
+        conn = _connect(db_path, read_only=True)
+        rows = conn.execute(f'SELECT * FROM "{table}" LIMIT {limit}').fetchall()
+        conn.close()
+        return [[to_jsonable(v) for v in r] for r in rows]
+    except Exception:
+        return []

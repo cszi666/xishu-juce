@@ -1,0 +1,21 @@
+{"question": "一共有多少条订单记录", "gold_sql": "SELECT COUNT(*) FROM sales", "group": "单表聚合"}
+{"question": "按区域统计销售金额", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "各渠道的订单数量", "gold_sql": "SELECT 渠道, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "各品类的销售金额", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "平均每笔订单的金额是多少", "gold_sql": "SELECT ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales", "group": "单表聚合"}
+{"question": "各区域的平均订单金额", "gold_sql": "SELECT 区域, ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "不同区域的订单数量分布", "gold_sql": "SELECT 区域, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "按渠道统计销售金额", "gold_sql": "SELECT 渠道, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "各品类的数量合计", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(数量 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "销售金额最高的区域是哪些", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 10", "group": "排名"}
+{"question": "订单数量最多的渠道", "gold_sql": "SELECT 渠道, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 10", "group": "排名"}
+{"question": "每月销售金额的变化趋势", "gold_sql": "SELECT date_trunc('month', CAST(下单日期 AS TIMESTAMP)) AS m, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 1 LIMIT 60", "group": "时间序列"}
+{"question": "各区域销售金额的总和是多少", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "一共有多少条选课记录", "gold_sql": "SELECT COUNT(*) FROM courses", "group": "单表聚合"}
+{"question": "各年级的选课人数", "gold_sql": "SELECT 年级, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "各课程的平均成绩是多少", "gold_sql": "SELECT 课程, ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "各课程的选课人数分布", "gold_sql": "SELECT 课程, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
+{"question": "平均成绩是多少", "gold_sql": "SELECT ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses", "group": "单表聚合"}
+{"question": "各区域的销售额占比是多少", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)) / (SELECT SUM(CAST(金额 AS DOUBLE)) FROM sales) * 100, 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "比率计算"}
+{"question": "线上直营渠道的销售金额是多少", "gold_sql": "SELECT ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales WHERE 渠道 = '线上直营'", "group": "条件过滤"}
+{"question": "一共有多少个不同的客户", "gold_sql": "SELECT COUNT(DISTINCT 客户编号) FROM sales", "group": "去重计数"}

@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""SQLens 配置：全部通过 SQLENS_ 前缀的环境变量或 .env 覆盖。"""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(BASE_DIR / ".env"), env_prefix="SQLENS_", extra="ignore"
+    )
+
+    # 运行
+    data_dir: Path = BASE_DIR / "data"
+    web_dir: Path = BASE_DIR / "web"
+    eval_file: Path = BASE_DIR / "evalsets" / "demo_evalset.jsonl"
+    log_level: str = "INFO"
+
+    # LLM：mock 不需要任何密钥，适合离线开发与答辩兜底
+    llm_mode: str = "mock"  # mock | live
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "deepseek-chat"
+    llm_temperature: float = 0.0
+    llm_timeout_s: float = 45.0
+    price_in_usd_per_mtok: float = 0.14
+    price_out_usd_per_mtok: float = 0.28
+
+    # 查询护栏
+    max_rows: int = 500
+    query_timeout_s: float = 8.0
+    memory_limit: str = "1GB"
+    threads: int = 2
+    max_columns_profiled: int = 25
+
+    # 生成策略
+    max_repair_attempts: int = 2  # 首次生成之外，最多再纠错 2 次
+    max_tables_in_prompt: int = 8
+    daily_budget_usd: float = 1.0
+
+    @property
+    def ds_dir(self) -> Path:
+        return self.data_dir / "datasources"
+
+    @property
+    def upload_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    def ensure_dirs(self) -> None:
+        for p in (self.data_dir, self.ds_dir, self.upload_dir):
+            p.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    s.ensure_dirs()
+    return s

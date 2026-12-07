@@ -1,0 +1,9 @@
+# 本机已验证可用的组合（Python 3.12.13 / Windows 11）
+fastapi==0.135.3
+uvicorn[standard]==0.44.0
+duckdb==2.0.1
+sqlglot==30.38.0
+httpx==0.28.1
+pydantic-settings==2.13.1
+python-multipart==0.0.25
+pytest==8.4.2

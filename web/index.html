@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SQLens 数镜 · 数据分析</title>
+<!-- 唯一外部依赖：ECharts CDN（缺失时降级为表格） -->
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+/* ===== 基础与变量 ===== */
+:root{--bg:#f4f6fa;--panel:#fff;--line:#e6eaf1;--text:#1f2937;--muted:#8a94a6;--brand:#2563eb;--brand-weak:#eef4ff;--orange:#f59e0b;--red:#dc2626;--green:#22c55e;--mono:"Cascadia Code",Consolas,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;min-width:1100px;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif}
+button{font:inherit;cursor:pointer}
+
+/* ===== 按钮 ===== */ .btn{border:1px solid transparent;border-radius:8px;padding:8px 14px;font-size:13px;background:#fff;color:var(--text);transition:.15s}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.primary{background:var(--brand);color:#fff}
+.btn.primary:hover:not(:disabled){background:#1d4ed8}
+.btn.ghost{background:#fff;border-color:var(--line);color:#3f4a5c}
+.btn.wide{width:100%}
+.icon-btn{border:1px solid transparent;background:transparent;border-radius:6px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);font-size:16px}
+.icon-btn:hover{background:#f2f5fa;color:#334155;border-color:var(--line)}
+.mini-btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 10px;font-size:12px;color:#475569}
+.mini-btn:hover{background:#f5f8ff;border-color:#c8d6ec;color:var(--brand)}
+
+/* ===== 三栏骨架 ===== */
+.app{display:flex;height:100vh;width:100%}
+.left{width:280px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 16px 14px;gap:14px;position:relative}
+.left.dragging::after{content:"松开以上传 CSV / Parquet";position:absolute;inset:8px;border:2px dashed var(--brand);border-radius:12px;background:rgba(37,99,235,.06);color:var(--brand);display:flex;align-items:center;justify-content:center;font-size:13px;pointer-events:none;z-index:5}
+.chat{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+.right{width:380px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;transition:width .2s ease}
+.right.collapsed{width:44px}
+.right-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.right-rail{display:none}
+.right.collapsed .right-main{display:none}
+.right.collapsed .right-rail{display:flex;width:44px;flex-direction:column;align-items:center;gap:14px;padding:12px 0}
+.rail-label{writing-mode:vertical-rl;letter-spacing:3px;font-size:12px;color:var(--muted)}
+
+/* ===== 左栏 ===== */
+.brand{font-size:20px;font-weight:700;letter-spacing:.5px}
+.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:4px}
+.dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex:none}
+.dot.live{background:var(--green);box-shadow:0 0 0 3px rgba(34,197,94,.15)}
+.dot.mock{background:var(--orange);box-shadow:0 0 0 3px rgba(245,158,11,.15)}
+.dropzone{border:1px dashed #d7dfec;border-radius:10px;padding:14px 10px;text-align:center;background:#fbfcfe;transition:.15s;cursor:pointer}
+.dropzone:hover{border-color:#b8c7e0;background:#f7faff}
+.dropzone.busy{border-color:var(--brand);background:var(--brand-weak)}
+.drop-title{font-size:12.5px;color:#3f4a5c}
+.drop-sub{font-size:11.5px;color:var(--muted);margin-top:4px}
+.section-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);letter-spacing:.5px}
+.source-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
+.source-empty,.trace-empty{font-size:12px;color:#9aa5b6;line-height:1.7;padding:6px 2px}
+.ds-card{width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 12px;transition:.15s}
+.ds-card:hover{border-color:#c8d6ec;background:#fafcff}
+.ds-card.active{border-color:var(--brand);background:var(--brand-weak);box-shadow:inset 0 0 0 1px var(--brand)}
+.ds-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-sub{font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.left-foot{flex:none;border-top:1px solid var(--line);padding-top:12px}
+
+/* ===== 中栏 ===== */
+.chat-head{height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:var(--panel);border-bottom:1px solid var(--line)}
+.chat-title{font-size:15px;font-weight:600}
+.chat-sub,.pane-hint{font-size:12px;color:var(--muted)}
+.messages{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:20px}
+.msg{display:flex;flex-direction:column;max-width:100%}
+.msg.user{align-items:flex-end}
+.msg-meta{font-size:11.5px;color:var(--muted);margin-bottom:6px}
+.bubble{max-width:88%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.msg.user .bubble{background:var(--brand);border-color:var(--brand);color:#fff;border-radius:12px 12px 3px 12px;max-width:70%;white-space:pre-wrap;word-break:break-word}
+.msg.ai .bubble,.msg.system .bubble{width:100%;max-width:100%}
+.msg.system .bubble{background:#f8fafc;color:#475569;font-size:13px}
+.msg.error .bubble{border-color:#f3c1c1;background:#fdf3f3;color:var(--red)}
+.explain{margin:0 0 12px;font-size:14px;line-height:1.75;color:#243447}
+.empty-state{align-self:center;margin:auto;max-width:560px;text-align:center;padding:32px 24px;color:#4b5563}
+.empty-title{font-size:18px;font-weight:600;color:#1f2937}
+.empty-sub{font-size:13px;color:var(--muted);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:18px}
+.chip{border:1px solid #d9e2f0;background:#fff;border-radius:999px;padding:8px 14px;font-size:13px;color:#3f4a5c}
+.chip:hover{border-color:var(--brand);color:var(--brand);background:var(--brand-weak)}
+.empty-note{font-size:11.5px;color:#a3adbd;margin-top:16px}
+.composer-wrap{flex:none;padding:14px 24px 18px;background:var(--panel);border-top:1px solid var(--line)}
+.composer{display:flex;gap:10px;align-items:flex-end}
+#composer{flex:1;resize:none;max-height:150px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit;color:var(--text);background:#fbfcfe;outline:none}
+#composer:focus{border-color:var(--brand);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+#composer:disabled{background:#f4f6fa;color:#9aa5b6}
+.composer-tip{font-size:11px;color:#a3adbd;margin-top:7px;padding-left:2px}
+#sendBtn{height:44px;min-width:92px}
+
+/* ===== 右栏 ===== */
+.tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding:0 12px;height:52px;flex:none}
+.tab{border:none;background:none;padding:8px 10px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.active{color:var(--brand);border-bottom-color:var(--brand);font-weight:600}
+.collapse-btn{margin-left:auto}
+.right-body{flex:1;overflow:auto;padding:14px}
+.tab-pane{display:none}
+.tab-pane.active{display:block}
+.pane-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.sql-text{margin:0;background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:12px;font-family:var(--mono);font-size:12.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;color:#2b3a4f;min-height:120px;max-height:calc(100vh - 300px);overflow:auto}
+.sql-actions{display:flex;gap:8px;margin-top:10px}
+.sql-actions .btn{flex:1;padding:7px 10px;font-size:12.5px}
+.trace-list{display:flex;flex-direction:column;gap:8px}
+.trace-item{border:1px solid var(--line);border-left:3px solid #c7d7f5;border-radius:8px;padding:9px 11px;background:#fcfdff}
+.trace-item.retry{border-left-color:var(--orange);background:#fffaf0}
+.trace-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.trace-name{font-size:12.5px;font-weight:600;color:#334155}
+.trace-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.trace-msg{font-size:12px;color:#5b6779;margin-top:3px;line-height:1.55}
+
+/* ===== 结果卡片 ===== */
+.chart-card{border:1px solid var(--line);border-radius:10px;padding:12px 12px 4px;background:#fcfdff;margin-bottom:14px}
+.chart-title{font-size:13px;font-weight:600;color:#334155;padding:0 4px 4px}
+.chart-box{height:260px;width:100%}
+.chart-fallback{border:1px dashed #dbe3ef;border-radius:8px;background:#fafbfd;color:#9aa5b6;font-size:12px;padding:8px 12px;margin-bottom:12px}
+.table-box{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:14px;background:#fff}
+.table-scroll{max-height:300px;overflow:auto}
+.result-table{width:100%;border-collapse:collapse;font-size:13px}
+.result-table th{position:sticky;top:0;background:#f7f9fc;text-align:left;font-weight:600;color:#475569;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+.result-table td{padding:7px 12px;border-bottom:1px solid #f0f3f8;white-space:nowrap;color:#334155}
+.result-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.table-foot{font-size:11.5px;color:var(--muted);padding:7px 12px;background:#fbfcfe;border-top:1px solid #f0f3f8}
+.empty-result{border:1px dashed #dbe3ef;border-radius:10px;padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;background:#fafbfd;margin-bottom:14px}
+.metrics{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:10px;border-top:1px dashed #e8edf5;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.metrics-actions{display:flex;gap:8px}
+.struct-name{font-size:12px;color:#64748b;margin:12px 0 6px;font-weight:600}
+.sys-title{font-weight:600;margin-bottom:8px;color:#334155}
+.struct-table{width:100%;border-collapse:collapse;font-size:12px;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.struct-table th{background:#f7f9fc;text-align:left;color:#64748b;font-weight:600;padding:6px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+.struct-table td{padding:6px 9px;border-bottom:1px solid #f2f5fa;color:#475569;vertical-align:top}
+
+/* ===== 评测报告模态框 ===== */
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:50;padding:32px}
+.modal.open{display:flex}
+.modal-card{width:760px;max-width:92vw;max-height:86vh;background:#fff;border-radius:14px;box-shadow:0 24px 60px rgba(15,23,42,.28);display:flex;flex-direction:column;overflow:hidden}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line);flex:none}
+.modal-head h2{margin:0;font-size:16px}
+.modal-body{padding:20px;overflow-y:auto}
+.eval-loading{color:var(--muted);font-size:13px;padding:24px 0;text-align:center}
+.eval-empty{text-align:center;padding:34px 0}
+.eval-empty p{color:var(--muted);margin:0 0 16px;font-size:14px}
+.eval-empty-sub{font-size:12.5px;color:var(--muted);padding:6px 0}
+.accuracy{display:flex;align-items:baseline;gap:12px}
+.accuracy-num{font-size:46px;font-weight:700;color:var(--brand);letter-spacing:-1px;line-height:1}
+.accuracy-label{font-size:13px;color:var(--muted)}
+.metric-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0 22px}
+.metric-card{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fbfcfe}
+.metric-value{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.metric-label{font-size:11.5px;color:var(--muted);margin-top:2px}
+.eval-section-title{font-size:13px;font-weight:600;color:#334155;margin:18px 0 10px}
+.group{margin-bottom:12px}
+.group-head{display:flex;justify-content:space-between;font-size:12px;color:#4b5563;margin-bottom:5px}
+.group-bar{height:8px;border-radius:4px;background:#eef2f8;overflow:hidden}
+.group-bar span{display:block;height:100%;background:linear-gradient(90deg,#3b82f6,#38bdf8);border-radius:4px;transition:width .3s}
+.failure{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:8px;background:#fff}
+.failure-q{font-size:13px;font-weight:600;color:#334155}
+.failure-err{font-size:12px;color:var(--red);margin-top:3px}
+.failure-sql{font-family:var(--mono);font-size:11.5px;color:#64748b;margin-top:5px;word-break:break-all;background:#f8fafc;border-radius:6px;padding:6px 8px}
+.eval-error{color:var(--red);font-size:13px;padding:16px;background:#fdf3f3;border:1px solid #f3c1c1;border-radius:8px;margin-bottom:12px}
+.eval-running{display:flex;align-items:center;gap:10px;justify-content:center;padding:38px 0;color:#475569;font-size:13px}
+.pulse{width:9px;height:9px;border-radius:50%;background:var(--brand);animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.3;transform:scale(.85)}50%{opacity:1;transform:scale(1.1)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ===== 左栏 ===== -->
+  <aside class="left" id="left">
+    <div>
+      <div class="brand">SQLens 数镜</div>
+      <div class="status" id="status" title="正在检查模型连接"><span class="dot off" id="statusDot"></span><span id="statusText">连接中…</span></div>
+    </div>
+    <button class="btn primary wide" id="uploadBtn" type="button">上传数据</button>
+    <div class="dropzone" id="dropzone">
+      <div class="drop-title">拖拽 CSV / Parquet 到这里</div>
+      <div class="drop-sub" id="dropHint">或点击上方按钮选择文件</div>
+    </div>
+    <div class="section-head">数据源 <span id="sourceCount">0</span></div>
+    <div class="source-list" id="sourceList"></div>
+    <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button></div>
+    <input type="file" id="fileInput" accept=".csv,.parquet" hidden>
+  </aside>
+
+  <!-- ===== 中栏 ===== -->
+  <main class="chat">
+    <header class="chat-head">
+      <div>
+        <div class="chat-title" id="currentDs">未选择数据源</div>
+        <div class="chat-sub" id="currentDsMeta">请在左侧选择或上传数据</div>
+      </div>
+      <div class="chat-sub">只读查询 · 不修改数据</div>
+    </header>
+    <div class="messages" id="messages">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-title">用中文提问，SQL 自动生成</div>
+        <div class="empty-sub">选择左侧的数据源后，从一个问题开始</div>
+        <div class="chips"><button class="chip" type="button">一共有多少行数据？</button><button class="chip" type="button">按类别统计数量</button><button class="chip" type="button">近 30 天的趋势</button></div>
+        <div class="empty-note">只生成只读 SQL，不会修改或删除数据</div>
+      </div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="composer" rows="1" placeholder="用中文提问，例如：各区域的 GMV 是多少？"></textarea>
+        <button class="btn primary" id="sendBtn" type="button">发送</button>
+      </div>
+      <div class="composer-tip">Enter 发送 · Shift+Enter 换行</div>
+    </div>
+  </main>
+
+  <!-- ===== 右栏（可折叠） ===== -->
+  <aside class="right" id="right">
+    <div class="right-rail"><button class="icon-btn" id="railExpand" type="button" title="展开面板">‹</button><span class="rail-label">SQL / 轨迹</span></div>
+    <div class="right-main">
+      <div class="tabs">
+        <button class="tab active" data-tab="sql" type="button">SQL</button>
+        <button class="tab" data-tab="trace" type="button">执行轨迹</button>
+        <button class="icon-btn collapse-btn" id="rightCollapse" type="button" title="收起面板">»</button>
+      </div>
+      <div class="right-body">
+        <section class="tab-pane active" id="paneSql">
+          <div class="pane-head"><span class="pane-hint" id="sqlHint">当前 SQL</span></div>
+          <pre class="sql-text" id="sqlText">（暂无 SQL）</pre>
+          <div class="sql-actions"><button class="btn ghost" id="sqlCopy" type="button" disabled>复制</button><button class="btn ghost" id="sqlRerun" type="button" disabled>重跑</button></div>
+        </section>
+        <section class="tab-pane" id="paneTrace">
+          <div class="pane-head"><span class="pane-hint">阶段轨迹</span></div>
+          <div class="trace-list" id="traceList"></div>
+        </section>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- ===== 评测报告模态框 ===== -->
+<div class="modal" id="evalModal" role="dialog" aria-modal="true" aria-labelledby="evalTitle">
+  <div class="modal-card">
+    <div class="modal-head"><h2 id="evalTitle">评测报告</h2><button class="icon-btn" id="evalClose" type="button" title="关闭">×</button></div>
+    <div class="modal-body" id="evalBody"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ===== 0. 常量与工具 ===== */
+const USD_TO_CNY = 7.2, MAX_TABLE_ROWS = 50, EVAL_POLL_MS = 1500, EVAL_MAX_POLLS = 120;
+const PALETTE = ['#3b82f6', '#06b6d4', '#f59e0b', '#6366f1', '#10b981', '#64748b'];
+const STAGE_LABEL = { retrieve: '检索', generate: '生成 SQL', validate: '只读校验', execute: '执行', retry: '纠错' };
+const GROUP_LABEL = { single_table: '单表查询', aggregation: '聚合统计' };
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const h = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined && text !== null) node.textContent = String(text); return node; };
+const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = (v) => Number(v || 0).toLocaleString('zh-CN'), clock = () => new Date().toTimeString().slice(0, 5);
+const tableRows = (ds) => (ds.tables || []).reduce((sum, t) => sum + (Number(t.rows) || 0), 0);
+function fmtCell(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  return typeof value === 'number' ? (Number.isInteger(value) ? value.toLocaleString('zh-CN') : (Math.round(value * 1000) / 1000).toLocaleString('zh-CN')) : String(value);
+}
+/* ===== 1. 全局状态 ===== */
+const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0 };
+/* ===== 2. 启动：健康检查 / 数据源 ===== */
+async function loadHealth() {
+  const dot = $('#statusDot'), text = $('#statusText'), status = $('#status');
+  try {
+    const res = await fetch('/api/health'); if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json(), mode = String(data.llm_mode || '').toLowerCase();
+    if (mode === 'live') { dot.className = 'dot live'; text.textContent = '在线模型'; }
+    else if (mode === 'mock') { dot.className = 'dot mock'; text.textContent = '离线模拟'; }
+    else { dot.className = 'dot off'; text.textContent = '未连接'; }
+    status.title = '模型：' + (data.model || '未知');
+  } catch (err) { dot.className = 'dot off'; text.textContent = '未连接'; status.title = '健康检查失败：' + (err.message || '网络错误'); }
+}
+async function loadSources(selectId) {
+  const res = await fetch('/api/datasources'); if (!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json(); state.sources = Array.isArray(data.items) ? data.items : [];
+  if (selectId && state.sources.some((s) => s.id === selectId)) selectSource(selectId);
+  else if (state.current && state.sources.some((s) => s.id === state.current.id)) selectSource(state.current.id);
+  else if (state.sources.length) selectSource(state.sources[0].id); else resetHeader();
+}
+function selectSource(id) {
+  const ds = state.sources.find((s) => s.id === id); if (!ds) return;
+  state.current = ds; renderSources();
+  $('#currentDs').textContent = ds.name || ds.id;
+  $('#currentDsMeta').textContent = `${(ds.tables || []).length} 张表 · ${nf(tableRows(ds))} 行`;
+  $('#sqlHint').textContent = '当前 SQL · ' + (ds.name || ds.id);
+}
+function resetHeader() {
+  state.current = null; renderSources();
+  $('#currentDs').textContent = '未选择数据源'; $('#currentDsMeta').textContent = '请在左侧选择或上传数据';
+  $('#sqlHint').textContent = '当前 SQL';
+}
+function renderSources() {
+  $('#sourceCount').textContent = String(state.sources.length);
+  const list = $('#sourceList');
+  if (!state.sources.length) { list.innerHTML = '<div class="source-empty">还没有数据源，上传 CSV 或 Parquet 开始分析</div>'; return; }
+  list.innerHTML = state.sources.map((ds) => {
+    const active = state.current && state.current.id === ds.id ? ' active' : '';
+    const names = (ds.tables || []).map((t) => t.name).filter(Boolean).join(', ') || '暂无表';
+    return `<button class="ds-card${active}" data-id="${esc(ds.id)}" type="button"><div class="ds-name">${esc(ds.name || ds.id)}</div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></button>`;
+  }).join('');
+}
+/* ===== 3. 上传数据源（点击 / 拖拽） ===== */
+function setUploading(busy) {
+  state.uploading = busy; $('#uploadBtn').disabled = busy; $('#uploadBtn').textContent = busy ? '上传中…' : '上传数据';
+  $('#dropHint').textContent = busy ? '正在剖析数据结构…' : '或点击上方按钮选择文件'; $('#dropzone').classList.toggle('busy', busy);
+}
+async function uploadFile(file) {
+  if (state.uploading) return;
+  if (!/\.(csv|parquet)$/i.test(file.name)) { addSystem('只支持 CSV 或 Parquet', 'error'); return; }
+  setUploading(true);
+  try {
+    const form = new FormData(); form.append('file', file);
+    const res = await fetch('/api/datasources', { method: 'POST', body: form });
+    let data = null; try { data = await res.json(); } catch (_) { /* 忽略非 JSON */ }
+    if (!res.ok) throw new Error((data && (data.detail || data.error)) || ('上传失败（HTTP ' + res.status + '）'));
+    if (!data || !data.id) throw new Error('服务返回的数据源格式不正确');
+    const ds = { id: data.id, name: data.name || file.name, tables: Array.isArray(data.tables) ? data.tables : [] };
+    try { await loadSources(ds.id); } catch (_) { /* 列表刷新失败仍本地加入 */ }
+    if (!state.sources.some((s) => s.id === ds.id)) state.sources.push(ds);
+    renderSources(); selectSource(ds.id); addUploadMessage(ds);
+  } catch (err) { addSystem('上传失败：' + (err.message || '网络错误'), 'error'); }
+  finally { setUploading(false); }
+}
+
+function addUploadMessage(ds) {
+  const tables = ds.tables || [];
+  const rows = tables.reduce((sum, t) => sum + (Number(t.rows) || 0), 0);
+  const cols = tables.reduce((sum, t) => sum + ((t.columns || []).length), 0);
+  const structs = tables.map((t) => {
+    const columns = Array.isArray(t.columns) ? t.columns : []; if (!columns.length) return '';
+    const head = ['列名', '类型', '空值率', '基数', '样例值'].map((x) => `<th>${x}</th>`).join('');
+    const body = columns.map((c) => {
+      const nullRatio = (c.null_ratio === null || c.null_ratio === undefined) ? '—' : (Number(c.null_ratio) * 100).toFixed(1) + '%';
+      const samples = Array.isArray(c.samples) ? c.samples.join(', ') : '—';
+      return `<tr><td>${esc(c.name || '-')}</td><td>${esc(c.type || '-')}</td><td>${nullRatio}</td><td>${(c.distinct === null || c.distinct === undefined) ? '—' : nf(c.distinct)}</td><td>${esc(samples)}</td></tr>`;
+    }).join('');
+    return (tables.length > 1 ? `<div class="struct-name">表 ${esc(t.name)}</div>` : '') + `<table class="struct-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  }).join('');
+  const msg = h('div', 'msg system');
+  msg.innerHTML = `<div class="msg-meta">系统 · ${clock()}</div><div class="bubble"><div class="sys-title">已载入 ${esc(ds.name)}：${tables.length} 张表 / ${nf(rows)} 行 / ${nf(cols)} 列</div>${structs}</div>`;
+  appendMessage(msg);
+}
+/* ===== 4. 对话与 SSE 流解析 ===== */
+function appendMessage(node) {
+  const empty = $('#emptyState'); if (empty) empty.remove();
+  $('#messages').append(node); scrollIfPinned();
+}
+
+function scrollIfPinned() { if (!state.pinned) return; const box = $('#messages'); box.scrollTop = box.scrollHeight; }
+
+function addSystem(text, kind) {
+  const msg = h('div', 'msg system' + (kind === 'error' ? ' error' : ''));
+  msg.innerHTML = `<div class="msg-meta">系统 · ${clock()}</div><div class="bubble">${esc(text)}</div>`;
+  appendMessage(msg);
+}
+
+function setSending(busy) {
+  state.streaming = busy; $('#sendBtn').disabled = busy; $('#sendBtn').textContent = busy ? '分析中…' : '发送';
+  $('#composer').disabled = busy; if (!busy) $('#composer').focus();
+}
+
+function autoGrow() { const ta = $('#composer'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 150) + 'px'; }
+
+async function sendQuestion(raw) {
+  if (state.streaming) return;
+  const question = (raw || '').trim(); if (!question) return;
+  if (!state.current) { addSystem('请先选择或上传一个数据源', 'error'); return; }
+  setSending(true);
+  const userMsg = h('div', 'msg user');
+  userMsg.innerHTML = `<div class="msg-meta">你 · ${clock()}</div><div class="bubble">${esc(question)}</div>`;
+  appendMessage(userMsg);
+  $('#composer').value = ''; autoGrow(); resetTrace(); setSql('');
+  state.streamDone = false; state.lastStageAt = performance.now(); state.pinned = true;
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ datasource_id: state.current.id, question, conversation_id: state.conversationId })
+    });
+    if (!res.ok) {
+      let detail = 'HTTP ' + res.status;
+      try { const payload = await res.json(); if (payload && payload.detail) detail = payload.detail; } catch (_) { /* 忽略 */ }
+      throw new Error(detail);
+    }
+    if (!res.body) throw new Error('浏览器不支持流式响应');
+    const reader = res.body.getReader(), decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buffer += decoder.decode(value, { stream: true }); buffer = buffer.replace(/\r\n/g, '\n');
+      const frames = buffer.split('\n\n'); // 按空行切分帧，兼容粘包 / 拆包
+      buffer = frames.pop() || ''; frames.forEach(handleFrame);
+    }
+    buffer += decoder.decode(); if (buffer.trim()) handleFrame(buffer);
+    if (!state.streamDone) addSystem('分析中断：没有收到完成信号，请重试', 'error');
+  } catch (err) { addSystem('分析请求失败：' + (err.message || '网络错误'), 'error'); }
+  finally { setSending(false); }
+}
+
+function handleFrame(frame) {
+  const lines = frame.split('\n').filter((line) => line.startsWith('data:')); if (!lines.length) return;
+  const raw = lines.map((line) => line.slice(5).trim()).join('\n').trim();
+  if (!raw || raw === '[DONE]') return; // 忽略结束标记
+  let payload = null; try { payload = JSON.parse(raw); } catch (_) { return; }
+  if (!payload || !payload.event) return;
+  if (payload.event === 'done') { finishStream(payload.data || {}); return; }
+  if (state.streamDone) return; // done 之后不再更新任何阶段
+  if (payload.event === 'stage') onStage(payload); else if (payload.event === 'error') onStreamError(payload.data || {});
+}
+
+function onStage(payload) {
+  if (payload.stage === 'generate' && payload.data && payload.data.sql) { setSql(payload.data.sql); activateTab('sql'); }
+  const now = performance.now(), delta = Math.max(0, (now - state.lastStageAt) / 1000);
+  state.lastStageAt = now; state.trace.push({ stage: payload.stage || '', message: payload.message || '', delta }); renderTrace();
+}
+
+function onStreamError(data) {
+  if (state.streamDone) return;
+  state.streamDone = true;
+  const label = STAGE_LABEL[data.stage] || data.stage || '';
+  addSystem(`分析出错${label ? '（' + label + '阶段）' : ''}：${data.message || '未知错误'}`, 'error');
+}
+
+function finishStream(data) {
+  if (state.streamDone) return;
+  state.streamDone = true;
+  if (data.conversation_id) state.conversationId = data.conversation_id;
+  if (data.sql) setSql(data.sql);
+  renderAiMessage(data);
+}
+
+function renderTrace() {
+  const list = $('#traceList');
+  if (!state.trace.length) { list.innerHTML = '<div class="trace-empty">发送问题后，这里会按顺序显示检索、生成、校验、执行等阶段的轨迹。</div>'; return; }
+  list.innerHTML = state.trace.map((step, index) => `<div class="trace-item${step.stage === 'retry' ? ' retry' : ''}"><div class="trace-head"><span class="trace-name">${index + 1}. ${esc(STAGE_LABEL[step.stage] || step.stage || '阶段')}</span><span class="trace-time">${step.delta.toFixed(1)}s</span></div><div class="trace-msg">${esc(step.message || '')}</div></div>`).join('');
+}
+
+function resetTrace() { state.trace = []; renderTrace(); }
+/* ===== 5. AI 消息：说明 / 图表 / 表格 / 指标 ===== */
+function renderAiMessage(data) {
+  const msg = h('div', 'msg ai');
+  const explanation = data.explanation || (!Number(data.row_count) ? '本次查询没有返回数据。' : '');
+  msg.innerHTML = `<div class="msg-meta">SQLens · ${clock()}</div><div class="bubble">${explanation ? `<p class="explain">${esc(explanation)}</p>` : ''}<div class="result"></div></div>`;
+  msg._data = { ...data, columns: data.columns || [], rows: data.rows || [] };
+  msg._chartSpec = data.chart || null; msg._resultWrap = msg.querySelector('.result'); msg._chart = null;
+  renderResult(msg); appendMessage(msg); state.lastResultMsg = msg;
+}
+
+function renderResult(msg) {
+  const data = msg._data, spec = msg._chartSpec, wrap = msg._resultWrap;
+  if (msg._chart) { try { msg._chart.dispose(); } catch (_) { /* 忽略 */ } msg._chart = null; }
+  if (!Number(data.row_count)) { wrap.innerHTML = '<div class="empty-result">没有查到数据</div>' + metricsBar(msg); return; }
+  const echartsMissing = typeof echarts === 'undefined';
+  const hasChart = spec && !echartsMissing;
+  const chartHtml = !spec ? '' : (hasChart
+    ? `<div class="chart-card"><div class="chart-title">${esc(spec.title || '结果图表')}</div><div class="chart-box"></div></div>`
+    : '<div class="chart-fallback">图表库未加载，已降级为表格</div>');
+  wrap.innerHTML = chartHtml + buildTable(data) + metricsBar(msg);
+  if (!hasChart) return;
+  const box = wrap.querySelector('.chart-box');
+  requestAnimationFrame(() => {
+    try {
+      const option = buildChartOption(spec, data.columns, data.rows);
+      if (!option) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表字段不完整，已降级为表格')); return; }
+      const chart = echarts.init(box); chart.setOption(option); msg._chart = chart; state.charts.push(chart);
+    } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表渲染失败，已降级为表格')); }
+  });
+}
+
+function buildChartOption(spec, columns, rows) {
+  const xIndex = columns.indexOf(spec.x), yFields = (spec.y || []).filter((field) => columns.includes(field));
+  if (xIndex < 0 || !yFields.length) return null;
+  const type = ['bar', 'line', 'pie'].includes(spec.type) ? spec.type : 'bar';
+  const categories = rows.map((row) => fmtCell(row[xIndex]));
+  const option = { color: PALETTE, tooltip: { trigger: type === 'pie' ? 'item' : 'axis', confine: true, textStyle: { fontSize: 12 } }, grid: { left: 8, right: 16, bottom: 6, top: 16, containLabel: true } };
+  if (type === 'pie') {
+    const yIndex = columns.indexOf(yFields[0]);
+    option.series = [{ type: 'pie', radius: ['42%', '66%'], center: ['50%', '52%'], itemStyle: { borderColor: '#fff', borderWidth: 2 }, label: { fontSize: 11, color: '#5b6779' }, data: rows.map((row, i) => ({ name: categories[i], value: Number(row[yIndex]) || 0 })) }];
+    return option;
+  }
+  option.xAxis = { type: 'category', data: categories, axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5e9f0' } }, axisLabel: { fontSize: 11, color: '#7a8699' } };
+  option.yAxis = { type: 'value', axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { lineStyle: { color: '#eef2f7' } } };
+  option.series = yFields.map((field) => ({ name: field, type, smooth: type === 'line', symbolSize: 6, barMaxWidth: 26, itemStyle: type === 'bar' ? { borderRadius: [4, 4, 0, 0] } : {}, data: rows.map((row) => { const value = row[columns.indexOf(field)]; return value === null || value === undefined ? null : (typeof value === 'number' ? value : (Number(value) || 0)); }) }));
+  if (yFields.length > 1) option.legend = { bottom: 0, textStyle: { fontSize: 11, color: '#7a8699' } };
+  return option;
+}
+
+function buildTable(data) {
+  const columns = data.columns || [], rows = (data.rows || []).slice(0, MAX_TABLE_ROWS);
+  if (!columns.length || !rows.length) return '<div class="empty-result">没有查到数据</div>';
+  const head = columns.map((col) => `<th>${esc(col)}</th>`).join('');
+  const body = rows.map((row) => `<tr>${columns.map((_, i) => { const value = row ? row[i] : null; return `<td class="${typeof value === 'number' ? 'num' : ''}">${esc(fmtCell(value))}</td>`; }).join('')}</tr>`).join('');
+  return `<div class="table-box"><div class="table-scroll"><table class="result-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div><div class="table-foot">共 ${nf(data.row_count)} 行，已显示前 ${rows.length} 行</div></div>`;
+}
+
+function metricsBar(msg) {
+  const data = msg._data, latency = ((Number(data.latency_ms) || 0) / 1000).toFixed(1), cost = ((Number(data.cost_usd) || 0) * USD_TO_CNY).toFixed(3);
+  return `<div class="metrics"><span class="metrics-info">耗时 ${latency}s · ${nf(data.row_count)} 行 · ${Number(data.attempts) || 0} 次尝试 · ≈¥${cost}</span><span class="metrics-actions"><button class="mini-btn" data-act="view-sql" type="button">查看 SQL</button><button class="mini-btn" data-act="copy-sql" type="button">复制 SQL</button></span></div>`;
+}
+/* ===== 6. 右栏：SQL / Tab / 折叠 / 复制 ===== */
+function setSql(sql) {
+  state.currentSql = sql || ''; $('#sqlText').textContent = state.currentSql || '（暂无 SQL）';
+  $('#sqlCopy').disabled = !state.currentSql; $('#sqlRerun').disabled = !state.currentSql;
+}
+
+function activateTab(name) {
+  $$('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === name));
+  $$('.tab-pane').forEach((pane) => pane.classList.toggle('active', pane.id === (name === 'sql' ? 'paneSql' : 'paneTrace')));
+}
+
+function expandRight() { const right = $('#right'); if (!right.classList.contains('collapsed')) return; right.classList.remove('collapsed'); setTimeout(resizeCharts, 220); }
+function collapseRight() { $('#right').classList.add('collapsed'); setTimeout(resizeCharts, 220); }
+function resizeCharts() { state.charts.forEach((chart) => { try { chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } }); }
+
+async function copyText(text, btn) {
+  if (!text) { addSystem('当前没有可复制的 SQL', 'error'); return; }
+  let ok = false;
+  try { if (!navigator.clipboard) throw new Error('no clipboard'); await navigator.clipboard.writeText(text); ok = true; }
+  catch (_) {
+    try { const ta = h('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (__) { ok = false; }
+  }
+  if (!ok) { addSystem('复制失败，请手动选择 SQL 复制', 'error'); return; }
+  if (btn) { const old = btn.textContent; btn.textContent = '已复制'; btn.disabled = true; setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1200); }
+}
+/* ===== 7. 重跑 SQL ===== */
+async function postJson(url, payload) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
+  if (!res.ok) throw new Error((data && data.detail) || ('请求失败（HTTP ' + res.status + '）'));
+  return data;
+}
+
+async function rerunSql() {
+  if (!state.current) { addSystem('请先选择数据源', 'error'); return; }
+  if (!state.currentSql) { addSystem('当前没有可重跑的 SQL', 'error'); return; }
+  const btn = $('#sqlRerun'), old = btn.textContent; btn.disabled = true; btn.textContent = '重跑中…';
+  try {
+    const data = await postJson('/api/sql/execute', { datasource_id: state.current.id, sql: state.currentSql });
+    if (!data || !Array.isArray(data.columns) || !Array.isArray(data.rows)) throw new Error('返回结果格式不正确');
+    applyRerunResult(data);
+  } catch (err) { addSystem('重跑失败：' + (err.message || '网络错误'), 'error'); }
+  finally { btn.textContent = old; btn.disabled = !state.currentSql; }
+}
+
+function applyRerunResult(data) {
+  const msg = state.lastResultMsg;
+  if (!msg) { addSystem('还没有可更新的分析结果，请先提问', 'error'); return; }
+  const previous = msg._data, columns = data.columns || [], rows = data.rows || [];
+  const rowCount = (data.row_count === null || data.row_count === undefined) ? rows.length : Number(data.row_count);
+  msg._data = { ...previous, sql: state.currentSql || previous.sql, columns, rows, row_count: rowCount, duration_ms: data.duration_ms === undefined ? previous.duration_ms : data.duration_ms };
+  if (msg._chartSpec && !(columns.includes(msg._chartSpec.x) && (msg._chartSpec.y || []).some((field) => columns.includes(field)))) msg._chartSpec = null;
+  renderResult(msg); scrollIfPinned();
+}
+/* ===== 8. 评测报告 ===== */
+function openEval() {
+  $('#evalModal').classList.add('open');
+  $('#evalBody').innerHTML = '<div class="eval-loading">正在读取最近的评测报告…</div>';
+  loadLatestReport();
+}
+
+function closeEval() { $('#evalModal').classList.remove('open'); stopEvalPolling(); }
+
+function evalFail(text) { addSystem(text, 'error'); $('#evalBody').innerHTML = `<div class="eval-error">${esc(text)}</div>`; }
+
+async function loadLatestReport() {
+  const body = $('#evalBody');
+  try {
+    const res = await fetch('/api/eval/reports/latest');
+    if (res.status === 404) { renderEvalEmpty(); return; }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data && data.status === 'running' && data.run_id) { renderEvalRunning(0); pollEval(data.run_id); return; }
+    renderEvalReport(data || {});
+  } catch (err) { evalFail('读取评测报告失败：' + (err.message || '网络错误')); }
+}
+
+function renderEvalEmpty() {
+  $('#evalBody').innerHTML = '<div class="eval-empty"><p>还没有评测记录</p><button class="btn primary" id="evalStart" type="button">开始评测</button></div>';
+  $('#evalStart').onclick = () => startEval($('#evalStart'));
+}
+
+async function startEval(btn) {
+  const body = $('#evalBody');
+  if (!state.current) { body.innerHTML = '<div class="eval-error">请先在左侧选择或上传一个数据源</div>'; return; }
+  if (btn) { btn.disabled = true; btn.textContent = '启动中…'; }
+  try {
+    const data = await postJson('/api/eval/run', { datasource_id: state.current.id });
+    if (!data || !data.run_id) throw new Error('未返回 run_id');
+    renderEvalRunning(0); pollEval(data.run_id);
+  } catch (err) {
+    addSystem('启动评测失败：' + (err.message || '网络错误'), 'error');
+    body.innerHTML = `<div class="eval-error">启动评测失败：${esc(err.message || '网络错误')}</div><button class="btn ghost" id="evalRetry" type="button">重试</button>`;
+    $('#evalRetry').onclick = renderEvalEmpty;
+  }
+}
+
+function renderEvalRunning(count) {
+  $('#evalBody').innerHTML = `<div class="eval-running"><span class="pulse"></span><span>${count ? `评测进行中…已轮询 ${count} 次` : '评测进行中…'}</span></div>`;
+}
+
+function pollEval(runId) {
+  stopEvalPolling(); state.evalPolls = 0;
+  const tick = async () => {
+    if (!$('#evalModal').classList.contains('open')) return;
+    if (state.evalPolls >= EVAL_MAX_POLLS) { renderEvalTimeout(); return; }
+    state.evalPolls += 1; renderEvalRunning(state.evalPolls);
+    try {
+      const res = await fetch('/api/eval/reports/' + encodeURIComponent(runId));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data.status === 'done') { renderEvalReport(data); return; }
+      state.evalTimer = setTimeout(tick, EVAL_POLL_MS);
+    } catch (err) { evalFail('轮询评测结果失败：' + (err.message || '网络错误')); }
+  };
+  state.evalTimer = setTimeout(tick, EVAL_POLL_MS);
+}
+
+function stopEvalPolling() { if (state.evalTimer) { clearTimeout(state.evalTimer); state.evalTimer = null; } }
+
+function renderEvalTimeout() {
+  $('#evalBody').innerHTML = '<div class="eval-error">评测轮询超过 120 次仍未完成，请稍后重新打开报告。</div><button class="btn ghost" id="evalReload" type="button">重新读取</button>';
+  $('#evalReload').onclick = loadLatestReport;
+}
+
+function renderEvalReport(data) {
+  const total = Number(data.total) || 0, passed = Number(data.passed) || 0;
+  const rawRate = data.ex_rate;
+  const rate = (rawRate === null || rawRate === undefined || !Number.isFinite(Number(rawRate))) ? (total ? passed / total : 0) : Number(rawRate);
+  const metrics = [['总数', nf(total)], ['通过', nf(passed)], ['平均耗时', ((Number(data.avg_latency_ms) || 0) / 1000).toFixed(1) + 's'], ['平均成本', '≈¥' + ((Number(data.avg_cost_usd) || 0) * USD_TO_CNY).toFixed(3)]]
+    .map(([label, value]) => `<div class="metric-card"><div class="metric-value">${value}</div><div class="metric-label">${label}</div></div>`).join('');
+  const groups = Object.entries(data.groups || {}).map(([name, group]) => {
+    const groupTotal = Number(group && group.total) || 0, groupPassed = Number(group && group.passed) || 0;
+    const percent = groupTotal ? Math.min(100, groupPassed / groupTotal * 100) : 0;
+    return `<div class="group"><div class="group-head"><span>${esc(GROUP_LABEL[name] || name)}</span><span>${groupPassed}/${groupTotal} · ${percent.toFixed(1)}%</span></div><div class="group-bar"><span style="width:${percent.toFixed(1)}%"></span></div></div>`;
+  }).join('');
+  const failures = Array.isArray(data.failures) ? data.failures : [];
+  const failHtml = failures.length ? failures.map((failure) => {
+    const sql = failure.sql ? String(failure.sql) : '', shown = sql.length > 80 ? sql.slice(0, 80) + '…' : sql;
+    return `<div class="failure"><div class="failure-q">${esc(failure.question || '（无问题）')}</div><div class="failure-err">${esc(failure.error || '未知错误')}</div>${sql ? `<div class="failure-sql">${esc(shown)}</div>` : ''}</div>`;
+  }).join('') : '<div class="eval-empty-sub">全部通过，没有失败用例。</div>';
+  $('#evalBody').innerHTML = `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
+}
+/* ===== 9. 事件绑定与初始化 ===== */
+function bindEvents() {
+  $('#uploadBtn').addEventListener('click', () => $('#fileInput').click());
+  $('#dropzone').addEventListener('click', () => $('#fileInput').click());
+  $('#fileInput').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0]; if (file) uploadFile(file); event.target.value = '';
+  });
+  const left = $('#left');
+  left.addEventListener('dragover', (event) => { event.preventDefault(); left.classList.add('dragging'); });
+  left.addEventListener('dragleave', (event) => { if (!event.relatedTarget || !left.contains(event.relatedTarget)) left.classList.remove('dragging'); });
+  left.addEventListener('drop', (event) => {
+    event.preventDefault(); left.classList.remove('dragging');
+    const file = event.dataTransfer.files && event.dataTransfer.files[0]; if (file) uploadFile(file);
+  });
+  $('#sourceList').addEventListener('click', (event) => { const card = event.target.closest('.ds-card'); if (card) selectSource(card.dataset.id); });
+  $$('.tab').forEach((tab) => tab.addEventListener('click', () => activateTab(tab.dataset.tab)));
+  $('#rightCollapse').addEventListener('click', collapseRight);
+  $('#railExpand').addEventListener('click', expandRight);
+  $('#sqlCopy').addEventListener('click', () => copyText(state.currentSql, $('#sqlCopy')));
+  $('#sqlRerun').addEventListener('click', rerunSql);
+  $('#evalBtn').addEventListener('click', openEval);
+  $('#evalClose').addEventListener('click', closeEval);
+  $('#evalModal').addEventListener('click', (event) => { if (event.target === $('#evalModal')) closeEval(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeEval(); });
+  const ta = $('#composer');
+  ta.addEventListener('input', autoGrow);
+  ta.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendQuestion(ta.value); }
+  });
+  $('#sendBtn').addEventListener('click', () => sendQuestion($('#composer').value));
+  $('#messages').addEventListener('scroll', () => {
+    const box = $('#messages'); state.pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  });
+  $('#messages').addEventListener('click', (event) => {
+    const btn = event.target.closest('.mini-btn'); if (!btn) return;
+    const msg = btn.closest('.msg'), sql = (msg && msg._data && msg._data.sql) || '';
+    if (btn.dataset.act === 'view-sql') { setSql(sql || state.currentSql); activateTab('sql'); expandRight(); }
+    else if (btn.dataset.act === 'copy-sql') copyText(sql, btn);
+  });
+  $$('.chip').forEach((chip) => chip.addEventListener('click', () => {
+    const input = $('#composer'); input.value = chip.textContent; autoGrow(); input.focus();
+  }));
+  window.addEventListener('resize', resizeCharts);
+}
+
+async function init() {
+  bindEvents(); renderTrace(); await loadHealth();
+  try { await loadSources(); }
+  catch (err) { addSystem('加载数据源失败：' + (err.message || '网络错误'), 'error'); state.sources = []; resetHeader(); }
+}
+
+init();
+</script>
+</body>
+</html>
