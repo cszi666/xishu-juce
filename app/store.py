@@ -102,16 +102,25 @@ def _connect():
         from urllib.parse import urlparse
 
         u = urlparse(dsn)
-        _conn = pymysql.connect(
-            host=u.hostname or "127.0.0.1",
-            port=u.port or 3306,
-            user=u.username or "root",
-            password=u.password or "",
-            database=(u.path or "/sqlens").lstrip("/"),
-            charset="utf8mb4",
-            autocommit=True,
-            cursorclass=pymysql.cursors.DictCursor,
-        )
+        try:
+            _conn = pymysql.connect(
+                host=u.hostname or "127.0.0.1",
+                port=u.port or 3306,
+                user=u.username or "root",
+                password=u.password or "",
+                database=(u.path or "/sqlens").lstrip("/"),
+                charset="utf8mb4",
+                autocommit=True,
+                cursorclass=pymysql.cursors.DictCursor,
+            )
+        except Exception as exc:  # noqa: BLE001
+            safe = f"mysql://{u.username or '?'}:***@{u.hostname or '?'}:{u.port or 3306}" \
+                   f"{(u.path or '/sqlens')}"
+            raise RuntimeError(
+                f"无法连接 MySQL 元数据库（{safe}）：{exc}\n"
+                f"请检查 .env 里的 SQLENS_META_DSN；也可以先删掉该配置退回 SQLite。"
+                f"自检命令：python scripts/check_mysql.py"
+            ) from exc
         _backend = "mysql"
         for stmt in _DDL_MYSQL.split(";"):
             if stmt.strip():
