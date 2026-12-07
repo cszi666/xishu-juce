@@ -68,7 +68,9 @@ SYSTEM_PROMPT = """你是一个严谨的数据分析助手，把中文问题翻�
 4. 明细类查询请加 LIMIT 200；聚合结果按数值倒序并 LIMIT 50。
 5. 时间范围不明确时，不要擅自加时间过滤。
 6. 需要计算比率时用 CAST(... AS DOUBLE) 避免整数除法。
-7. 注释一律不写。"""
+7. 注释一律不写。
+8. 如果问题所问的维度或指标在给定字段里根本不存在，只输出一行 __UNSUPPORTED__，
+   绝对不要改用别的字段硬凑答案。"""
 
 FEW_SHOT = """示例：
 表 orders（约 1200 行）
@@ -152,6 +154,34 @@ DATE_SEMANTIC = (("日期", "时间", "每天", "每月", "按月", "月份"), (
 COUNT_WORDS = ("多少条", "多少笔", "多少门", "多少单", "订单数", "订单量", "记录数",
                "人数", "条数", "次数", "笔数", "几个")
 
+# 模型判断“这个问题用给定字段回答不了”时的约定输出
+UNSUPPORTED = "__UNSUPPORTED__"
+
+# 这些词太泛，不能当“维度”去校验（否则“按月份”之类会被误判）
+GENERIC_DIM_WORDS = ("数量", "金额", "时间", "月份", "月", "年", "季度", "周", "天", "日期",
+                     "种类", "类型", "客户", "订单", "记录", "数据", "情况", "趋势", "分布")
+
+
+def unknown_dimension(question: str, columns: list[dict]) -> str | None:
+    """找出“按/各 X 的…”里的 X，若 schema 里根本没有这个维度，返回 X。
+
+    只处理带明确终止词的句式（各 X 的 / 按 X 统计 / 不同 X 的），
+    宁可漏判也不要误判——误判会把能答的问题拒掉。
+    """
+    m = re.search(r"(?:各|按|不同|每个|分别)\s*([\u4e00-\u9fa5A-Za-z]{1,6}?)"
+                  r"(?=的|统计|分布|来|是|有|多少)", question)
+    if not m:
+        return None
+    word = m.group(1)
+    # 单字泛称（年/月/天）只做完全相等判断，否则“年级”会被“年”误伤
+    if any((w == word) or (len(w) >= 2 and (w in word or word in w)) for w in GENERIC_DIM_WORDS):
+        return None
+    # 只认“真实存在的列名与样例值”。语义词典只用于把中文翻成列名，
+    # 不能拿它证明字段存在——否则“年级”会因为词典里有这个词而被误判为可答。
+    haystack = " ".join([c["name"] for c in columns])
+    haystack += " " + " ".join(str(s) for c in columns for s in (c.get("samples") or []))
+    return None if word in haystack else word
+
 
 class MockLLM(BaseLLM):
     """离线规则引擎：足够跑通演示与测试，也能在断网答辩时顶上。
@@ -198,6 +228,11 @@ class MockLLM(BaseLLM):
         # 演示“自纠错”：第一轮故意用一个不存在的字段，触发执行报错后重试
         if "重试演示" in q and call_no == 1:
             return f'SELECT "no_such_column" FROM {qt} LIMIT 10'
+
+        # 问的维度压根不在 schema 里：如实拒绝，而不是拿最近的列硬凑
+        missing = unknown_dimension(q, cols)
+        if missing:
+            return f"{UNSUPPORTED}:{missing}"
 
         numeric = [c for c in cols if any(h in c["type"].upper() for h in NUMERIC_HINTS)]
         dates = [c for c in cols if any(h in c["type"].upper() for h in DATE_HINTS)]

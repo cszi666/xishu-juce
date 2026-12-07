@@ -76,3 +76,19 @@ def test_trend_question(ds):
     answer = run_pipeline(ds, "每月销售金额的变化趋势")
     assert answer["row_count"] >= 1
     assert answer["chart"]["type"] == "line"
+
+
+def test_unknown_dimension_is_refused(ds):
+    """问一个 schema 里没有的维度，应该明确拒绝，而不是拿别的列硬凑。"""
+    answer = run_pipeline(ds, "各年级的平均成绩是多少")
+    assert answer["status"] == "unsupported"
+    assert answer["rows"] == []
+    assert answer["sql"] is None
+    assert "年级" in answer["explanation"]
+    assert any(step["stage"] == "clarify" for step in answer["steps"])
+
+
+def test_known_dimension_still_answers(ds):
+    answer = run_pipeline(ds, "各区域的订单数量")
+    assert answer.get("status") != "unsupported"
+    assert answer["row_count"] == 3

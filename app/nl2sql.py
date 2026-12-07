@@ -94,6 +94,37 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
         tokens["prompt"] += generated.prompt_tokens
         tokens["completion"] += generated.completion_tokens
 
+        # 模型主动声明“这个问题用现有字段答不了”——如实拒绝，不进入重试
+        raw = generated.text.strip()
+        if raw.upper().startswith("__UNSUPPORTED__"):
+            missing = raw.split(":", 1)[1].strip() if ":" in raw else ""
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            record("clarify", f"缺少字段「{missing}」，已拒绝作答" if missing else "现有字段无法回答该问题")
+            trace_id = store.new_id("tr")
+            store.save_trace(trace_id, ds["id"], question, None, "unsupported",
+                             latency_ms, tokens,
+                             estimate_cost(tokens["prompt"], tokens["completion"]), steps)
+            detail = f"「{missing}」" if missing else "所问的维度或指标"
+            return {
+                "trace_id": trace_id,
+                "datasource_id": ds["id"],
+                "question": question,
+                "status": "unsupported",
+                "sql": None,
+                "columns": [],
+                "rows": [],
+                "row_count": 0,
+                "truncated": False,
+                "chart": None,
+                "explanation": f"当前数据源里找不到{detail}对应的字段，无法可靠回答。"
+                               f"可以换一种问法，或先上传包含该字段的数据。",
+                "latency_ms": latency_ms,
+                "tokens": tokens,
+                "cost_usd": round(estimate_cost(tokens["prompt"], tokens["completion"]), 6),
+                "attempts": attempt,
+                "steps": steps,
+            }
+
         check = validate(generated.text, allowed)
         if not check["ok"]:
             last_error = check["reason"]
