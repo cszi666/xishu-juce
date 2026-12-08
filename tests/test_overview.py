@@ -73,3 +73,7 @@ def test_overview_paraphrases(q):
 @pytest.mark.parametrize("q", ["这张表里华东有多少", "各区域的金额", "一共有多少行"])
 def test_data_questions_not_overview(q):
     assert is_overview_question(q) is False
+
+
+def test_overview_paraphrase_with_le(ds):
+    assert run_pipeline(ds, "数据代表了什么")["status"] == "overview"

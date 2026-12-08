@@ -23,6 +23,7 @@ Emit = Callable[[dict], None]
 OVERVIEW_PATTERNS = (
     "代表什么", "是什么意思", "是什么数据", "数据概况", "数据说明",
     "有哪些字段", "字段含义", "能分析什么", "可以分析什么", "介绍一下",
+    "代表了什么", "代表啥", "表示什么", "表示的什么",
 )
 
 
@@ -435,6 +436,26 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     ds_id = ds["id"]
     q = question.strip()
 
+    # 想改数据：只读系统，直接说明
+    if is_write_request(q):
+        trace_id = store.new_id("tr")
+        msg = ("这是个只读分析系统，不会改动你的数据。"
+               "如果需要换一份数据，请重新上传文件（同名文件会作为新数据源）。"
+               "要分析现有数据可以问：各区域金额、按月的趋势、某个字段的分布。")
+        store.save_trace(trace_id, ds_id, question, "", "unsupported", 0,
+                         {"prompt": 0, "completion": 0}, 0.0,
+                         [{"stage": "guard", "message": "识别为写操作请求，只读系统拒绝", "duration_ms": 0}])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "unsupported", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None, "explanation": msg,
+            "suggestions": _suggestions(ds), "latency_ms": 0,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "只读系统：未执行任何写操作"},
+            "steps": [{"stage": "guard", "message": "写操作请求", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 乱码/纯符号输入：直接说没看懂，别浪费一次模型调用
     if _is_gibberish(q):
         suggestions = _suggestions(ds)
@@ -524,3 +545,14 @@ def _is_gibberish(text: str) -> bool:
     if meaningful == 0:
         return True
     return len(text) >= 3 and meaningful / len(text) < 0.3
+
+WRITE_PATTERNS = (
+    "更改表", "修改表", "改表", "修改数据", "更改数据", "变更数据", "删除数据", "删除行",
+    "更新数据", "插入数据", "新增数据", "添加数据", "写入数据", "改一下数据", "清空表",
+)
+
+
+def is_write_request(question: str) -> bool:
+    """用户想改数据：系统是只读分析，要明确告诉他不支持，而不是含糊地说答不了。"""
+    q = question.strip()
+    return any(p in q for p in WRITE_PATTERNS)

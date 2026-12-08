@@ -76,3 +76,14 @@ def test_chart_followup_with_polite_phrasing(ds):
     answer = run_pipeline(ds, "能否在原来表中用总金额字段制作一个柱状图？")
     assert answer["status"] in {"ok", "suspect"}
     assert (answer.get("chart") or {}).get("type") == "bar"
+
+
+def test_write_request_is_refused_with_explanation(ds):
+    answer = run_pipeline(ds, "更改表中数据")
+    assert answer["status"] == "unsupported"
+    assert "只读" in answer["explanation"]
+    assert answer["cost_usd"] == 0.0
+
+
+def test_normal_question_not_treated_as_write(ds):
+    assert run_pipeline(ds, "各区域的金额")["status"] not in {"unsupported"}
