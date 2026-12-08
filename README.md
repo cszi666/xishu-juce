@@ -282,10 +282,11 @@ git push -u origin main        # 首次推送需要先在 GitHub 建好空仓库
 | 方差分析 | `POST /api/stats/anova` | 多组均值差异 | F、p、η² |
 | 卡方检验 | `POST /api/stats/chi2` | 两个分类变量的关联 | χ²、df、Cramér's V、列联表 |
 | 相关分析 | `POST /api/stats/correlation` | 皮尔逊 / 斯皮尔曼 | r、p、n、散点图 |
-| 线性回归 | `POST /api/stats/regression` | 一元/多元 OLS | 系数、标准误、p、95% CI、R² |
+| 线性回归 | `POST /api/stats/regression` | 一元/多元 OLS | 系数、标准误、p、95% CI、R²；单变量时附带拟合线与 95% 预测区间 |
 | Bootstrap | `POST /api/stats/bootstrap` | 均值/中位数/标准差的重抽样区间 | 估计值 + 置信区间 + 分布图 |
 | 蒙特卡洛 | `POST /api/stats/simulation` | 按分布模拟 N 次 | 均值、5%–95% 区间、超阈值概率 |
 | 功效分析 | `POST /api/stats/power` | 最小样本量 / 实际功效 | 每组所需 n 或达到的功效 |
+| QQ 图 | `POST /api/stats/qq` | 判断分布是否接近正态 | 理论/样本分位数点、参考线、偏度提示 |
 
 **统一返回结构**（前端可直接渲染，不需要为每个接口写一套逻辑）：
 
@@ -299,7 +300,7 @@ git push -u origin main        # 首次推送需要先在 GitHub 建好空仓库
 }
 ```
 
-`chart.type` 有四种：`bar` / `histogram` / `scatter` / `boxplot`；为 `null` 时只出表格。
+`chart.type` 有六种：`bar` / `histogram` / `scatter` / `boxplot` / `qq` / `band`；为 `null` 时只出表格。
 
 **示例**：
 

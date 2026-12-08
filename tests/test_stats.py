@@ -11,18 +11,18 @@ from app.duck import execute, ingest
 from app.main import app, settings
 from app.stats import (
     StatsError, anova, bootstrap, chi2, correlation, describe, monte_carlo,
-    power_analysis, regression, ttest,
+    power_analysis, qq_plot, regression, ttest,
 )
 
-CSV = """区域,渠道,金额,数量,是否复购
-华东,线上,120.5,2,是
-华东,线上,98.0,1,是
-华东,线下,80.0,1,否
-华南,线上,300.0,5,是
-华南,线上,260.0,4,是
-华南,线下,150.0,2,否
-华北,线上,60.0,1,否
-华北,线下,40.0,1,否
+CSV = """区域,渠道,金额,数量,折扣,是否复购
+华东,线上,120.5,2,0.95,是
+华东,线上,98.0,1,0.90,是
+华东,线下,80.0,1,1.00,否
+华南,线上,300.0,5,0.88,是
+华南,线上,260.0,4,0.92,是
+华南,线下,150.0,2,1.00,否
+华北,线上,60.0,1,0.85,否
+华北,线下,40.0,1,1.00,否
 """
 
 
@@ -142,3 +142,25 @@ def test_auth_blocks_without_header(monkeypatch):
     assert client.get("/api/datasources").status_code == 401      # 其余接口拦截
     ok = client.get("/api/datasources", headers={"Authorization": "Bearer test-token-123"})
     assert ok.status_code == 200
+
+def test_qq_plot(ds):
+    out = qq_plot(ds, "sales", "金额")
+    assert out["kind"] == "qq"
+    assert len(out["points"]) >= 2
+    assert out["chart"]["type"] == "qq"
+    # 理论分位数应当单调递增
+    xs = [p[0] for p in out["points"]]
+    assert xs == sorted(xs)
+
+
+def test_regression_band_single_x(ds):
+    out = regression(ds, "sales", "金额", ["数量"])
+    chart = out["chart"]
+    assert chart is not None and chart["type"] == "band"
+    assert len(chart["x"]) == len(chart["y"]) == len(chart["lower"]) == len(chart["upper"])
+    assert all(lo <= fit <= hi for lo, fit, hi in zip(chart["lower"], chart["y"], chart["upper"]))
+
+
+def test_regression_no_band_multi_x(ds):
+    out = regression(ds, "sales", "金额", ["数量", "折扣"])
+    assert out["chart"] is None

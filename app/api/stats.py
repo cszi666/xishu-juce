@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app import store
 from app.stats import (
     StatsError, anova, bootstrap, chi2, correlation, describe, monte_carlo,
-    power_analysis, regression, ttest,
+    power_analysis, qq_plot, regression, ttest,
 )
 
 router = APIRouter(prefix="/stats", tags=["stats"])
@@ -88,6 +88,12 @@ class PowerReq(BaseModel):
     n_per_group: int | None = None
 
 
+class QQReq(BaseModel):
+    datasource_id: str
+    table: str
+    column: str
+
+
 def _ds(ds_id: str) -> dict:
     ds = store.get_datasource(ds_id)
     if not ds:
@@ -151,3 +157,8 @@ def api_simulation(req: SimulationReq) -> dict:
 @router.post("/power")
 def api_power(req: PowerReq) -> dict:
     return _run(power_analysis, req.effect_size, req.alpha, req.power, req.n_per_group)
+
+
+@router.post("/qq")
+def api_qq(req: QQReq) -> dict:
+    return _run(qq_plot, _ds(req.datasource_id), req.table, req.column)

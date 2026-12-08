@@ -345,8 +345,34 @@ def regression(ds: dict, table: str, y: str, xs: list[str]) -> dict:
         "adj_r2": round(adj, 4),
         "coefs": coefs,
         "summary_cn": summary,
-        "chart": None,
+        "chart": _regression_band(model, df, xs, y),
         "warnings": _warnings(len(df)),
+    }
+
+
+def _regression_band(model, df, xs: list[str], y: str) -> dict | None:
+    """单变量回归时给出拟合线 + 95% 预测区间，用于前端画置信带。"""
+    if len(xs) != 1:
+        return None
+    import statsmodels.api as sm
+
+    frame = model.get_prediction(sm.add_constant(df[xs].astype(float))).summary_frame(alpha=0.05)
+    order = np.argsort(np.asarray(df[xs]).reshape(-1))
+    # summary_frame 的列可能是 (n,1) 的二维结构，统一压成一维再排序
+    x = np.asarray(df[xs]).reshape(-1)[order]
+    fit = np.asarray(frame["mean"]).reshape(-1)[order]
+    lower = np.asarray(frame["obs_ci_lower"]).reshape(-1)[order]
+    upper = np.asarray(frame["obs_ci_upper"]).reshape(-1)[order]
+    step = max(1, len(x) // 200)
+    return {
+        "type": "band",
+        "title": f"{y} 对 {xs[0]} 的拟合与 95% 预测区间",
+        "x_name": xs[0],
+        "y_name": y,
+        "x": [round(float(v), 4) for v in x[::step]],
+        "y": [round(float(v), 4) for v in fit[::step]],
+        "lower": [round(float(v), 4) for v in lower[::step]],
+        "upper": [round(float(v), 4) for v in upper[::step]],
     }
 
 
@@ -447,3 +473,42 @@ def power_analysis(effect_size: float, alpha: float = 0.05, power: float = 0.8,
                f"每组约需 {required} 个样本（两组共 {required * 2}）。")
     return {"kind": "power", "required_n_per_group": required, "power": power,
             "summary_cn": summary, "chart": None, "warnings": []}
+
+# ---------------------------------------------------------------- QQ 图
+def qq_plot(ds: dict, table: str, column: str) -> dict:
+    """把标准化后的样本分位数与正态理论分位数对照，用于看分布是否接近正态。"""
+    df = load_frame(ds, table, [column])
+    s = _numeric(df[column], column).sort_values()
+    n = int(s.size)
+    if n < 8:
+        raise StatsError("样本量太小（<8），QQ 图没有参考价值")
+
+    z = (s - s.mean()) / s.std(ddof=1)
+    probs = (np.arange(1, n + 1) - 0.5) / n
+    theoretical = sps.norm.ppf(probs)
+    step = max(1, n // 200)
+    points = [[round(float(t), 4), round(float(v), 4)]
+              for t, v in zip(theoretical[::step], z.to_numpy()[::step])]
+
+    # 用首尾点估算参考线斜率，偏离越明显说明越不正态
+    first, last = points[0], points[-1]
+    slope = (last[1] - first[1]) / (last[0] - first[0]) if last[0] != first[0] else 1.0
+    skew = float(s.skew()) if n > 2 else 0.0
+    warn = []
+    if abs(skew) > 1:
+        warn.append(f"偏度 {skew:.2f}，分布明显偏斜，直接做 t 检验可能不稳，建议用非参数检验。")
+    summary = (f"{column} 的 QQ 图（n={n}）：点越贴近参考线越接近正态；"
+               f"当前偏度 {skew:.2f}、峰度 {float(s.kurtosis()) if n > 3 else 0.0:.2f}。")
+
+    return {
+        "kind": "qq",
+        "table": table,
+        "column": column,
+        "n": n,
+        "points": points,
+        "reference": {"slope": round(slope, 4), "intercept": round(first[1] - slope * first[0], 4)},
+        "summary_cn": summary,
+        "chart": {"type": "qq", "title": f"{column} 的 QQ 图",
+                  "x_name": "理论分位数", "y_name": "样本分位数", "points": points},
+        "warnings": warn,
+    }
