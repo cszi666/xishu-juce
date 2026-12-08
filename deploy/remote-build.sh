@@ -2,6 +2,9 @@
 # 服务器端构建脚本：通过 ssh 'bash -s' 管道执行，日志落 /var/log/sqlens-deploy.log
 set -uo pipefail
 
+# 国内 ECS：用阿里云 pypi 镜像（实测 1.7s vs 清华 4.9s）
+export PIP_INDEX_URL="${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}"
+
 LOG=/var/log/sqlens-deploy.log
 mkdir -p "$(dirname "$LOG")"
 touch "$LOG"

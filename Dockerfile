@@ -7,9 +7,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt ./
-# 国内构建可传 --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+# 国内构建可传 --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 ARG PIP_INDEX_URL=
-RUN pip install --no-cache-dir ${PIP_INDEX_URL:+-i "$PIP_INDEX_URL"} -r requirements.txt
+# wheels/ 里有预下载的 wheel 就离线安装（构建更稳、更快）；没有就回退到在线安装
+COPY wheels/ /wheels/
+RUN if ls /wheels/*.whl >/dev/null 2>&1; then \
+      echo "离线安装：使用 /wheels 下的预下载 wheel"; \
+      pip install --no-cache-dir --no-index --find-links /wheels -r requirements.txt; \
+    else \
+      echo "在线安装：从 ${PIP_INDEX_URL:-PyPI} 下载"; \
+      pip install --no-cache-dir --timeout 60 --retries 3 ${PIP_INDEX_URL:+-i "$PIP_INDEX_URL"} -r requirements.txt; \
+    fi
 
 COPY app ./app
 COPY web ./web
