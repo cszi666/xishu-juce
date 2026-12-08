@@ -130,9 +130,8 @@ button{font:inherit;cursor:pointer}
 
 /* ===== 统计分析面板 ===== */
 .left-foot .btn+.btn{margin-top:8px}
-.token-btn{width:20px;height:20px;font-size:11px;padding:0;margin-left:auto;color:#cbd5e1;opacity:.9}
-.token-btn:hover{background:transparent;border-color:transparent;color:var(--brand)}
-.token-btn.has-token{color:var(--brand)}
+.logout-btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:1px 8px;font-size:11px;line-height:18px;color:#64748b;margin-left:auto}
+.logout-btn:hover{border-color:#c8d6ec;color:var(--brand);background:var(--brand-weak)}
 .stats-overlay{position:absolute;inset:0;background:rgba(15,23,42,.34);display:none;padding:14px;z-index:40}
 .stats-overlay.open{display:flex}
 .stats-card{flex:1;min-width:0;background:#fff;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden}
@@ -153,6 +152,19 @@ button{font:inherit;cursor:pointer}
 .stats-hint.warn{color:var(--red)}
 .stats-summary{border:1px solid #d9e6ff;border-left:4px solid var(--brand);background:var(--brand-weak);border-radius:9px;padding:12px 14px;font-size:13.5px;color:#1e3a8a;line-height:1.7;margin-bottom:14px}
 .stats-warn{border:1px solid #fde68a;background:#fffbeb;border-radius:9px;padding:9px 12px;margin-bottom:14px;font-size:12.5px;color:#92400e;line-height:1.7}
+
+/* ===== 登录层 ===== */
+body.auth-pending .app{display:none}
+.login-overlay{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;z-index:100;padding:24px}
+body.auth-pending .login-overlay{display:flex}
+.login-card{width:360px;max-width:92vw;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 48px rgba(15,23,42,.12);padding:30px 28px 26px}
+.login-brand{font-size:23px;font-weight:700;letter-spacing:1px;text-align:center;color:#1f2937}
+.login-sub{font-size:12px;color:var(--muted);text-align:center;margin:6px 0 24px}
+.login-field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.login-field span{font-size:12px;color:#64748b}
+.login-field input{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit;font-size:13px;background:#fbfcfe;color:var(--text);outline:none}
+.login-field input:focus{border-color:var(--brand);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+.login-error{font-size:12px;color:var(--red);min-height:18px;margin:-2px 0 10px;text-align:center}
 
 /* ===== 评测报告模态框 ===== */
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:50;padding:32px}
@@ -187,13 +199,24 @@ button{font:inherit;cursor:pointer}
 @keyframes pulse{0%,100%{opacity:.3;transform:scale(.85)}50%{opacity:1;transform:scale(1.1)}}
 </style>
 </head>
-<body>
+<body class="auth-pending">
+<!-- ===== 登录层 ===== -->
+<div class="login-overlay" id="loginOverlay">
+  <form class="login-card" id="loginForm">
+    <div class="login-brand">析数俱测</div>
+    <div class="login-sub">基于 API 的数据分析与测试系统</div>
+    <label class="login-field"><span>账号</span><input id="loginUser" type="text" autocomplete="username" placeholder="请输入账号"></label>
+    <label class="login-field"><span>密码</span><input id="loginPass" type="password" autocomplete="current-password" placeholder="请输入密码"></label>
+    <div class="login-error" id="loginError"></div>
+    <button class="btn primary wide" id="loginBtn" type="submit">登录</button>
+  </form>
+</div>
 <div class="app">
   <!-- ===== 左栏 ===== -->
   <aside class="left" id="left">
     <div>
       <div class="brand">析数俱测</div>
-      <div class="status" id="status" title="正在检查模型连接"><span class="dot off" id="statusDot"></span><span id="statusText">连接中…</span><button class="icon-btn token-btn" id="tokenBtn" type="button" title="未设置访问令牌（点击清除）">🔑</button></div>
+      <div class="status" id="status" title="正在检查模型连接"><span class="dot off" id="statusDot"></span><span id="statusText">连接中…</span><button class="logout-btn" id="tokenBtn" type="button" title="退出登录">退出</button></div>
     </div>
     <button class="btn primary wide" id="uploadBtn" type="button">上传数据</button>
     <div class="dropzone" id="dropzone">
@@ -299,15 +322,11 @@ function fmtCell(value) {
   return typeof value === 'number' ? (Number.isInteger(value) ? value.toLocaleString('zh-CN') : (Math.round(value * 1000) / 1000).toLocaleString('zh-CN')) : String(value);
 }
 /* ===== 1. 全局状态 ===== */
-const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0 };
+const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0, appReady: false };
 /* ===== 1.5 鉴权：统一请求封装 ===== */
 const TOKEN_KEY = 'sqlens_token';
 function readToken() { try { return (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (_) { return ''; } }
-function syncTokenBtn() {
-  const btn = $('#tokenBtn'); if (!btn) return;
-  const has = !!readToken(); btn.classList.toggle('has-token', has);
-  btn.title = has ? '已设置访问令牌，点击清除' : '未设置访问令牌（点击清除）';
-}
+function syncTokenBtn() { const btn = $('#tokenBtn'); if (btn) btn.title = '退出登录'; }
 function writeToken(token) { try { if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY); } catch (_) { /* 隐私模式等忽略 */ } syncTokenBtn(); }
 function askToken() {
   const input = window.prompt('请输入访问令牌（服务器 SQLENS_API_TOKEN）');
@@ -317,16 +336,55 @@ function askToken() {
 // 所有 /api/* 请求统一走这里：自动带 Bearer 头；401 时询问令牌并重试一次
 async function apiFetch(path, options) {
   const opts = options ? { ...options } : {};
+  const promptOn401 = opts.authPrompt !== false;
+  delete opts.authPrompt;
   const headers = new Headers(opts.headers || {});
   const token = readToken(); if (token) headers.set('Authorization', 'Bearer ' + token);
   opts.headers = headers;
   let res = await fetch(path, opts);
   if (res.status !== 401) return res;
+  if (!promptOn401) return res;
   const retry = askToken(); if (!retry) throw new Error('令牌无效');
   headers.set('Authorization', 'Bearer ' + retry);
   res = await fetch(path, opts);
   if (res.status === 401) throw new Error('令牌无效');
   return res;
+}
+/* ===== 1.6 登录 / 退出 ===== */
+function showLogin(message) {
+  document.body.classList.add('auth-pending');
+  const err = $('#loginError'), user = $('#loginUser');
+  if (err) err.textContent = message || '';
+  if (user) user.focus();
+  syncTokenBtn();
+}
+
+async function enterApp() {
+  if (state.appReady) return;
+  state.appReady = true;
+  document.body.classList.remove('auth-pending');
+  syncTokenBtn();
+  await loadHealth();
+  try { await loadSources(); }
+  catch (err) { addSystem('加载数据源失败：' + (err.message || '网络错误'), 'error'); state.sources = []; resetHeader(); }
+}
+
+async function doLogin(event) {
+  event.preventDefault();
+  const user = ($('#loginUser').value || '').trim(), pass = $('#loginPass').value || '';
+  const err = $('#loginError'), btn = $('#loginBtn');
+  if (btn.disabled) return;
+  if (!user || !pass) { err.textContent = '请输入账号和密码'; return; }
+  err.textContent = ''; btn.disabled = true; btn.textContent = '登录中…';
+  try {
+    const res = await apiFetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user, password: pass }), authPrompt: false });
+    let data = null; try { data = await res.json(); } catch (_) { /* 忽略非 JSON */ }
+    if (!res.ok) throw new Error((data && (data.detail || data.error)) || ('登录失败（HTTP ' + res.status + '）'));
+    if (!data || !data.token) throw new Error('服务返回的登录结果不完整');
+    writeToken(data.token);
+    await enterApp();
+  } catch (e) { err.textContent = e.message || '登录失败'; }
+  finally { btn.disabled = false; btn.textContent = '登录'; }
 }
 /* ===== 2. 启动：健康检查 / 数据源 ===== */
 async function loadHealth() {
@@ -1051,7 +1109,8 @@ function bindEvents() {
   $('#stMethod').addEventListener('change', () => { statsState.method = $('#stMethod').value; renderStatsParams(); });
   $('#stTable').addEventListener('change', () => { statsState.table = $('#stTable').value; renderStatsParams(); });
   $('#stRun').addEventListener('click', runStats);
-  $('#tokenBtn').addEventListener('click', () => { writeToken(''); addSystem('已清除令牌'); });
+  $('#loginForm').addEventListener('submit', doLogin);
+  $('#tokenBtn').addEventListener('click', () => { writeToken(''); window.location.reload(); });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeEval(); closeStats(); } });
   const ta = $('#composer');
   ta.addEventListener('input', autoGrow);
@@ -1075,9 +1134,14 @@ function bindEvents() {
 }
 
 async function init() {
-  bindEvents(); syncTokenBtn(); renderTrace(); await loadHealth();
-  try { await loadSources(); }
-  catch (err) { addSystem('加载数据源失败：' + (err.message || '网络错误'), 'error'); state.sources = []; resetHeader(); }
+  bindEvents(); syncTokenBtn(); renderTrace();
+  if (!readToken()) { showLogin(); return; }
+  try {
+    const res = await apiFetch('/api/auth/me', { authPrompt: false });
+    if (res.ok) { await enterApp(); return; }
+    if (res.status === 401) { writeToken(''); showLogin(); return; }
+    showLogin('登录状态校验失败（HTTP ' + res.status + '）');
+  } catch (err) { showLogin('登录状态校验失败：' + (err.message || '网络错误')); }
 }
 
 init();

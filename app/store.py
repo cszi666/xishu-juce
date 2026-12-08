@@ -205,6 +205,17 @@ def add_datasource(name: str, filename: str, db_path: str, profile: dict) -> dic
             "profile": profile, "created_at": now}
 
 
+def delete_datasource(ds_id: str) -> bool:
+    """删除数据源记录（文件由调用方清理）。"""
+    row = _one("SELECT id FROM datasource WHERE id=?", (ds_id,))
+    if not row:
+        return False
+    _write("DELETE FROM trace WHERE datasource_id=?", (ds_id,))
+    _write("DELETE FROM eval_run WHERE datasource_id=?", (ds_id,))
+    _write("DELETE FROM datasource WHERE id=?", (ds_id,))
+    return True
+
+
 def list_datasources() -> list[dict]:
     return [_ds_row(r) for r in _rows("SELECT * FROM datasource ORDER BY created_at DESC")]
 

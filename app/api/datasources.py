@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, UploadFile
 
 from app import store
-from app.duck import QueryError, ingest, profile_db
+from app.duck import QueryError, ingest, profile_db, resolve_db_path
 
 router = APIRouter(tags=["datasources"])
 
@@ -60,3 +60,23 @@ def reprofile(ds_id: str) -> dict:
     tables = profile_db(ds["db_path"])
     ds["profile"] = {"tables": tables}
     return {"id": ds_id, "tables": tables}
+@router.delete("/datasources/{ds_id}")
+def delete_datasource(ds_id: str) -> dict:
+    """删除数据源：元数据、DuckDB 文件、原始上传文件一起清掉。"""
+    ds = store.get_datasource(ds_id)
+    if not ds:
+        raise HTTPException(status_code=404, detail="数据源不存在")
+
+    store.delete_datasource(ds_id)
+
+    removed = []
+    try:
+        db_file = resolve_db_path(ds["db_path"])
+        if db_file.exists():
+            db_file.unlink()
+            removed.append(db_file.name)
+    except OSError:
+        pass
+
+
+    return {"ok": True, "deleted": ds_id, "files_removed": removed}

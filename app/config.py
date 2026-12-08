@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # 接口鉴权：留空则不校验（仅限本地开发）；上公网必须设置
     api_token: str = ""
 
+    # 登录账号（毕设演示用；上生产请换成密码哈希 + 会话令牌 + 过期）
+    admin_user: str = "admin"
+    admin_password: str = "123"
+
     # LLM：mock 不需要任何密钥，适合离线开发与答辩兜底
     llm_mode: str = "mock"  # mock | live
     llm_base_url: str = "https://api.deepseek.com/v1"

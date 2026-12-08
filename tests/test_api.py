@@ -111,3 +111,14 @@ def test_eval_run_and_report(uploaded):
     assert report["total"] > 0
     assert 0.0 <= report["ex_rate"] <= 1.0
     assert isinstance(report["groups"], dict)
+
+def test_delete_datasource():
+    """单独上传一份再删，避免影响其它用例。"""
+    up = client.post("/api/datasources",
+                     files={"file": ("tmp_del.csv", make_sales_csv(20), "text/csv")}).json()
+    ds_id = up["id"]
+    resp = client.delete(f"/api/datasources/{ds_id}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ok"] is True
+    assert client.get(f"/api/datasources/{ds_id}").status_code == 404
+    assert client.delete(f"/api/datasources/{ds_id}").status_code == 404
