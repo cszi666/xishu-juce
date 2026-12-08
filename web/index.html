@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>析数俱测 · 基于 API 的数据分析与测试系统</title>
-<!-- 唯一外部依赖：ECharts CDN（缺失时降级为表格） -->
-<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<!-- 图表库随镜像一起分发：不依赖境外 CDN，断网也能出图 -->
+<script src="/vendor/echarts.min.js"></script>
 <style>
 /* ===== 基础与变量 ===== */
 :root{--bg:#f4f6fa;--panel:#fff;--line:#e6eaf1;--text:#1f2937;--muted:#8a94a6;--brand:#2563eb;--brand-weak:#eef4ff;--orange:#f59e0b;--red:#dc2626;--green:#22c55e;--mono:"Cascadia Code",Consolas,"SF Mono",Menlo,monospace}
@@ -48,16 +48,24 @@ button{font:inherit;cursor:pointer}
 .dropzone.busy{border-color:var(--brand);background:var(--brand-weak)}
 .drop-title{font-size:12.5px;color:#3f4a5c}
 .drop-sub{font-size:11.5px;color:var(--muted);margin-top:4px}
-.section-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);letter-spacing:.5px}
+.section-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:var(--muted);letter-spacing:.5px}
+.source-tools{display:flex;align-items:center;gap:6px;margin-left:auto}
+.selected-count{font-size:11px;color:var(--brand);white-space:nowrap}
+.merge-btn{padding:2px 8px;font-size:11px}
+.merge-btn:disabled{opacity:.5;cursor:not-allowed}
+.merge-btn:not(:disabled){color:var(--brand);border-color:#c8d6ec;background:var(--brand-weak)}
 .source-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
 .source-empty,.trace-empty{font-size:12px;color:#9aa5b6;line-height:1.7;padding:6px 2px}
-.ds-card{position:relative;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 30px 10px 12px;transition:.15s;cursor:pointer}
+.ds-card{position:relative;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 30px 10px 34px;transition:.15s;cursor:pointer}
+.ds-check{position:absolute;left:10px;top:11px;width:14px;height:14px;margin:0;accent-color:var(--brand);cursor:pointer;z-index:1}
 .ds-del{position:absolute;top:6px;right:6px;width:18px;height:18px;line-height:16px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#94a3b8;font-size:14px;cursor:pointer;opacity:0;transition:.15s}
 .ds-card:hover .ds-del{opacity:1}
 .ds-del:hover{background:#fee2e2;border-color:#fecaca;color:#dc2626}
 .ds-card:hover{border-color:#c8d6ec;background:#fafcff}
 .ds-card.active{border-color:var(--brand);background:var(--brand-weak);box-shadow:inset 0 0 0 1px var(--brand)}
-.ds-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-name{font-size:13px;font-weight:600;display:flex;align-items:center;gap:5px;min-width:0}
+.ds-name-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-badge{flex:none;display:inline-block;padding:0 5px;border-radius:4px;background:#f1f5f9;color:#64748b;font-size:10px;font-weight:500;line-height:16px}
 .ds-sub{font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .left-foot{flex:none;border-top:1px solid var(--line);padding-top:12px}
 
@@ -254,10 +262,10 @@ body.auth-pending .login-overlay{display:flex}
       <div class="drop-title">拖拽 CSV / Parquet 到这里</div>
       <div class="drop-sub" id="dropHint">或点击上方按钮选择文件</div>
     </div>
-    <div class="section-head">数据源 <span id="sourceCount">0</span></div>
+    <div class="section-head"><span>数据源 <span id="sourceCount">0</span></span><span class="source-tools"><span class="selected-count" id="selectedCount" hidden>已选 0</span><button class="mini-btn merge-btn" id="mergeBtn" type="button" hidden disabled title="至少选两份数据">合并分析</button></span></div>
     <div class="source-list" id="sourceList"></div>
     <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button><button class="btn ghost wide" id="statsBtn" type="button">统计分析</button><button class="btn ghost wide" id="adminBtn" type="button">管理后台</button></div>
-    <input type="file" id="fileInput" accept=".csv,.parquet" hidden>
+    <input type="file" id="fileInput" accept=".csv,.parquet" multiple hidden>
   </aside>
 
   <!-- ===== 中栏 ===== -->
@@ -367,6 +375,13 @@ function fmtCell(value) {
   if (value === null || value === undefined || value === '') return '—';
   return typeof value === 'number' ? (Number.isInteger(value) ? value.toLocaleString('zh-CN') : (Math.round(value * 1000) / 1000).toLocaleString('zh-CN')) : String(value);
 }
+function apiError(data, fallback) {
+  const detail = data && (data.detail || data.error);
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail)) return detail.map((x) => (x && (x.msg || x.message)) || JSON.stringify(x)).join('；');
+  if (detail) return JSON.stringify(detail);
+  return fallback;
+}
 /* ===== 图表统一默认项：axis/shadow tooltip、图例、长类目 dataZoom ===== */
 function applyChartDefaults(option, categoryCount, isPie) {
   const series = Array.isArray(option.series) ? option.series : [];
@@ -377,7 +392,7 @@ function applyChartDefaults(option, categoryCount, isPie) {
   return option;
 }
 /* ===== 1. 全局状态 ===== */
-const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0, appReady: false };
+const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0, appReady: false, selected: [] };
 /* ===== 1.5 鉴权：统一请求封装 ===== */
 const TOKEN_KEY = 'sqlens_token';
 function readToken() { try { return (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (_) { return ''; } }
@@ -453,14 +468,16 @@ async function loadHealth() {
     status.title = '模型：' + (data.model || '未知');
   } catch (err) { dot.className = 'dot off'; text.textContent = '未连接'; status.title = '健康检查失败：' + (err.message || '网络错误'); }
 }
+function isMergedSource(ds) { return !!(ds && ((Array.isArray(ds.members) && ds.members.length > 1) || /^合并[:：]/.test(String(ds.name || '')))); }
 async function deleteSource(id) {
   const ds = state.sources.find((s) => s.id === id);
   const name = (ds && ds.name) || id;
-  if (!window.confirm('确定删除数据源「' + name + '」吗？\n数据库文件会一并删除，不可恢复。')) return;
+  const tip = isMergedSource(ds) ? '确定删除合并数据源「' + name + '」吗？\n不会影响原始数据源。' : '确定删除数据源「' + name + '」吗？\n数据库文件会一并删除，不可恢复。';
+  if (!window.confirm(tip)) return;
   try {
     const res = await apiFetch('/api/datasources/' + encodeURIComponent(id), { method: 'DELETE' });
     let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
-    if (!res.ok) throw new Error((data && data.detail) || ('HTTP ' + res.status));
+    if (!res.ok) throw new Error(apiError(data, 'HTTP ' + res.status));
     state.sources = state.sources.filter((s) => s.id !== id);
     if (state.current && state.current.id === id) { state.current = null; resetHeader(); }
     renderSources();
@@ -487,37 +504,114 @@ function resetHeader() {
   $('#currentDs').textContent = '未选择数据源'; $('#currentDsMeta').textContent = '请在左侧选择或上传数据';
   $('#sqlHint').textContent = '当前 SQL';
 }
+function updateSourceTools() {
+  const n = state.selected.length, count = $('#selectedCount'), btn = $('#mergeBtn');
+  if (!count || !btn) return;
+  count.textContent = '已选 ' + n;
+  count.hidden = n === 0; btn.hidden = n === 0;
+  btn.disabled = n < 2;
+  btn.title = n < 2 ? '至少选两份数据' : '合并选中的数据源';
+}
+function toggleSourceCheck(id, checked) {
+  if (checked) {
+    if (state.selected.length >= 6) { addSystem('最多选择 6 份数据用于合并', 'error'); renderSources(); return; }
+    if (!state.selected.includes(id)) state.selected.push(id);
+  } else state.selected = state.selected.filter((x) => x !== id);
+  renderSources();
+}
+async function mergeSources() {
+  if (state.selected.length < 2) return;
+  const ids = state.selected.slice(), btn = $('#mergeBtn');
+  btn.disabled = true; btn.textContent = '合并中…';
+  try {
+    const data = await postJson('/api/datasources/combine', { ids });
+    if (!data || !data.id) throw new Error('合并结果格式不正确');
+    const ds = { id: data.id, name: data.name || '合并数据源', tables: Array.isArray(data.tables) ? data.tables : [], members: Array.isArray(data.members) ? data.members : ids };
+    state.selected = [];
+    let refreshErr = null;
+    try { await loadSources(ds.id); } catch (err) { refreshErr = err; }
+    const existing = state.sources.find((s) => s.id === ds.id);
+    if (existing) { if (!Array.isArray(existing.members)) existing.members = ds.members; }
+    else state.sources.push(ds);
+    renderSources(); selectSource(ds.id);
+    if (refreshErr) addSystem('合并成功，但刷新数据源列表失败：' + (refreshErr.message || '网络错误'), 'error');
+    addSystem(`已合并 ${ids.length} 份数据，可直接分析`);
+  } catch (err) {
+    addSystem('合并失败：' + (err.message || '网络错误'), 'error');
+  } finally {
+    btn.textContent = '合并分析';
+    updateSourceTools();
+  }
+}
 function renderSources() {
+  const valid = new Set(state.sources.map((s) => s.id));
+  state.selected = state.selected.filter((id) => valid.has(id));
   $('#sourceCount').textContent = String(state.sources.length);
+  updateSourceTools();
   const list = $('#sourceList');
   if (!state.sources.length) { list.innerHTML = '<div class="source-empty">还没有数据源，上传 CSV 或 Parquet 开始分析</div>'; return; }
   list.innerHTML = state.sources.map((ds) => {
     const active = state.current && state.current.id === ds.id ? ' active' : '';
+    const checked = state.selected.includes(ds.id) ? ' checked' : '';
+    const badge = isMergedSource(ds) ? '<span class="ds-badge">合并</span>' : '';
     const names = (ds.tables || []).map((t) => t.name).filter(Boolean).join(', ') || '暂无表';
-    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><div class="ds-name">${esc(ds.name || ds.id)}</div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
+    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><input class="ds-check" type="checkbox" data-check="${esc(ds.id)}"${checked} title="选择用于合并"><div class="ds-name"><span class="ds-name-text">${esc(ds.name || ds.id)}</span>${badge}</div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
   }).join('');
 }
 /* ===== 3. 上传数据源（点击 / 拖拽） ===== */
-function setUploading(busy) {
-  state.uploading = busy; $('#uploadBtn').disabled = busy; $('#uploadBtn').textContent = busy ? '上传中…' : '上传数据';
+function setUploading(busy, done, total) {
+  state.uploading = busy; $('#uploadBtn').disabled = busy;
+  $('#uploadBtn').textContent = busy ? (total > 1 ? `上传中 ${done || 1}/${total}…` : '上传中…') : '上传数据';
   $('#dropHint').textContent = busy ? '正在剖析数据结构…' : '或点击上方按钮选择文件'; $('#dropzone').classList.toggle('busy', busy);
 }
-async function uploadFile(file) {
-  if (state.uploading) return;
+async function uploadOne(file) {
+  if (!/\.(csv|parquet)$/i.test(file.name)) throw new Error('只支持 CSV 或 Parquet');
+  const form = new FormData(); form.append('file', file);
+  const res = await apiFetch('/api/datasources', { method: 'POST', body: form });
+  let data = null; try { data = await res.json(); } catch (_) { /* 忽略非 JSON */ }
+  if (!res.ok) throw new Error(apiError(data, '上传失败（HTTP ' + res.status + '）'));
+  if (!data || !data.id) throw new Error('服务返回的数据源格式不正确');
+  return { id: data.id, name: data.name || file.name, tables: Array.isArray(data.tables) ? data.tables : [] };
+}
+async function uploadSingle(file) {
   if (!/\.(csv|parquet)$/i.test(file.name)) { addSystem('只支持 CSV 或 Parquet', 'error'); return; }
   setUploading(true);
   try {
-    const form = new FormData(); form.append('file', file);
-    const res = await apiFetch('/api/datasources', { method: 'POST', body: form });
-    let data = null; try { data = await res.json(); } catch (_) { /* 忽略非 JSON */ }
-    if (!res.ok) throw new Error((data && (data.detail || data.error)) || ('上传失败（HTTP ' + res.status + '）'));
-    if (!data || !data.id) throw new Error('服务返回的数据源格式不正确');
-    const ds = { id: data.id, name: data.name || file.name, tables: Array.isArray(data.tables) ? data.tables : [] };
+    const ds = await uploadOne(file);
     try { await loadSources(ds.id); } catch (_) { /* 列表刷新失败仍本地加入 */ }
     if (!state.sources.some((s) => s.id === ds.id)) state.sources.push(ds);
     renderSources(); selectSource(ds.id); addUploadMessage(ds);
   } catch (err) { addSystem('上传失败：' + (err.message || '网络错误'), 'error'); }
   finally { setUploading(false); }
+}
+async function uploadFiles(files) {
+  const list = Array.from(files || []).filter(Boolean);
+  if (!list.length || state.uploading) return;
+  if (list.length === 1) { await uploadSingle(list[0]); return; }
+  const successes = [], failures = [];
+  setUploading(true);
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      setUploading(true, i + 1, list.length);
+      try { successes.push(await uploadOne(file)); }
+      catch (err) { failures.push({ name: file.name, reason: err.message || '网络错误' }); }
+    }
+    const last = successes[successes.length - 1] || null;
+    if (last) {
+      let refreshErr = null;
+      try { await loadSources(last.id); } catch (err) { refreshErr = err; }
+      successes.forEach((ds) => { if (!state.sources.some((s) => s.id === ds.id)) state.sources.push(ds); });
+      renderSources(); selectSource(last.id);
+      if (refreshErr) addSystem('上传成功，但刷新数据源列表失败：' + (refreshErr.message || '网络错误'), 'error');
+    }
+    if (failures.length) {
+      addSystem(`上传完成：成功 ${successes.length} 个，失败 ${failures.length} 个`);
+      failures.forEach((f) => addSystem(`上传失败：${f.name}：${f.reason}`, 'error'));
+    } else {
+      addSystem(`已上传 ${successes.length} 个数据源：` + successes.map((ds) => ds.name).join('、'));
+    }
+  } finally { setUploading(false); }
 }
 
 function addUploadMessage(ds) {
@@ -745,7 +839,7 @@ async function copyText(text, btn) {
 async function postJson(url, payload) {
   const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
-  if (!res.ok) throw new Error((data && data.detail) || ('请求失败（HTTP ' + res.status + '）'));
+  if (!res.ok) throw new Error(apiError(data, '请求失败（HTTP ' + res.status + '）'));
   return data;
 }
 
@@ -1333,20 +1427,23 @@ function bindEvents() {
   $('#uploadBtn').addEventListener('click', () => $('#fileInput').click());
   $('#dropzone').addEventListener('click', () => $('#fileInput').click());
   $('#fileInput').addEventListener('change', (event) => {
-    const file = event.target.files && event.target.files[0]; if (file) uploadFile(file); event.target.value = '';
+    const files = event.target.files ? Array.from(event.target.files) : []; if (files.length) uploadFiles(files); event.target.value = '';
   });
   const left = $('#left');
   left.addEventListener('dragover', (event) => { event.preventDefault(); left.classList.add('dragging'); });
   left.addEventListener('dragleave', (event) => { if (!event.relatedTarget || !left.contains(event.relatedTarget)) left.classList.remove('dragging'); });
   left.addEventListener('drop', (event) => {
     event.preventDefault(); left.classList.remove('dragging');
-    const file = event.dataTransfer.files && event.dataTransfer.files[0]; if (file) uploadFile(file);
+    const files = event.dataTransfer.files ? Array.from(event.dataTransfer.files) : []; if (files.length) uploadFiles(files);
   });
   $('#sourceList').addEventListener('click', (event) => {
+    const check = event.target.closest('.ds-check');
+    if (check) { event.stopPropagation(); toggleSourceCheck(check.dataset.check, check.checked); return; }
     const del = event.target.closest('.ds-del');
     if (del) { event.stopPropagation(); deleteSource(del.dataset.del); return; }
     const card = event.target.closest('.ds-card'); if (card) selectSource(card.dataset.id);
   });
+  $('#mergeBtn').addEventListener('click', mergeSources);
   $$('.tab').forEach((tab) => tab.addEventListener('click', () => activateTab(tab.dataset.tab)));
   $('#rightCollapse').addEventListener('click', collapseRight);
   $('#railExpand').addEventListener('click', expandRight);
