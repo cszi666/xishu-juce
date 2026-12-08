@@ -373,7 +373,7 @@ function applyChartDefaults(option, categoryCount, isPie) {
   const tip = option.tooltip || {};
   option.tooltip = isPie ? { ...tip, trigger: 'item', confine: true } : { ...tip, trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true };
   if (series.length > 1) option.legend = { show: true, bottom: 0, textStyle: { fontSize: 11, color: '#7a8699' }, ...(option.legend || {}) };
-  if (!isPie && categoryCount > 15) { option.dataZoom = [{ type: 'inside' }, { type: 'slider', height: 14 }]; if (option.grid) option.grid = { ...option.grid, bottom: 34 }; }
+  if (!isPie && categoryCount > 15) { option.dataZoom = [{ type: 'inside' }, { type: 'slider', height: 14 }]; if (option.grid) option.grid = { ...option.grid, bottom: 34 }; if (option.legend) option.legend = { ...option.legend, bottom: 22 }; }
   return option;
 }
 /* ===== 1. 全局状态 ===== */
@@ -675,21 +675,41 @@ function buildChartOption(spec, columns, rows) {
   if (type === 'pie') {
     const yIndex = columns.indexOf(yFields[0]);
     option.series = [{ type: 'pie', radius: ['42%', '66%'], center: ['50%', '52%'], itemStyle: { borderColor: '#fff', borderWidth: 2 }, label: { fontSize: 11, color: '#5b6779' }, data: rows.map((row, i) => ({ name: categories[i], value: Number(row[yIndex]) || 0 })) }];
-    return option;
+    return applyChartDefaults(option, 0, true);
   }
   option.xAxis = { type: 'category', data: categories, axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5e9f0' } }, axisLabel: { fontSize: 11, color: '#7a8699' } };
   option.yAxis = { type: 'value', axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { lineStyle: { color: '#eef2f7' } } };
   option.series = yFields.map((field) => ({ name: field, type, smooth: type === 'line', symbolSize: 6, barMaxWidth: 26, itemStyle: type === 'bar' ? { borderRadius: [4, 4, 0, 0] } : {}, data: rows.map((row) => { const value = row[columns.indexOf(field)]; return value === null || value === undefined ? null : (typeof value === 'number' ? value : (Number(value) || 0)); }) }));
   if (yFields.length > 1) option.legend = { bottom: 0, textStyle: { fontSize: 11, color: '#7a8699' } };
-  return option;
+  return applyChartDefaults(option, categories.length);
 }
 
+function sortedRows(data) {
+  const cols = data.columns || [], rows = data.rows || [], sort = data._sort;
+  if (!sort || !Number.isInteger(sort.index) || sort.index < 0 || sort.index >= cols.length) return rows;
+  const idx = sort.index;
+  const numeric = rows.every((row) => { const v = row ? row[idx] : null; return v === null || v === undefined || v === '' || typeof v === 'number' || (typeof v === 'string' && Number.isFinite(Number(v))); });
+  const copy = rows.slice();
+  copy.sort((a, b) => {
+    const av = a ? a[idx] : null, bv = b ? b[idx] : null;
+    const ae = av === null || av === undefined || av === '', be = bv === null || bv === undefined || bv === '';
+    if (ae && be) return 0; if (ae) return 1; if (be) return -1;
+    const cmp = numeric ? Number(av) - Number(bv) : String(av).localeCompare(String(bv), 'zh-CN');
+    return sort.dir === 'desc' ? -cmp : cmp;
+  });
+  return copy;
+}
 function buildTable(data) {
-  const columns = data.columns || [], rows = (data.rows || []).slice(0, MAX_TABLE_ROWS);
+  const columns = data.columns || [], rows = sortedRows(data).slice(0, MAX_TABLE_ROWS), sort = data._sort || {};
   if (!columns.length || !rows.length) return '<div class="empty-result">没有查到数据</div>';
-  const head = columns.map((col) => `<th>${esc(col)}</th>`).join('');
+  const head = columns.map((col, i) => `<th class="sortable" data-sort="${i}">${esc(col)}${sort.index === i ? (sort.dir === 'desc' ? ' ▼' : ' ▲') : ''}</th>`).join('');
   const body = rows.map((row) => `<tr>${columns.map((_, i) => { const value = row ? row[i] : null; return `<td class="${typeof value === 'number' ? 'num' : ''}">${esc(fmtCell(value))}</td>`; }).join('')}</tr>`).join('');
   return `<div class="table-box"><div class="table-scroll"><table class="result-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div><div class="table-foot">共 ${nf(data.row_count)} 行，已显示前 ${rows.length} 行</div></div>`;
+}
+function refreshResultTable(msg) {
+  const box = msg._resultWrap && msg._resultWrap.querySelector('.table-box'); if (!box) return;
+  const holder = h('div'); holder.innerHTML = buildTable(msg._data);
+  const next = holder.firstElementChild; if (next) box.replaceWith(next);
 }
 
 function metricsBar(msg) {
@@ -709,7 +729,7 @@ function activateTab(name) {
 
 function expandRight() { const right = $('#right'); if (!right.classList.contains('collapsed')) return; right.classList.remove('collapsed'); setTimeout(resizeCharts, 220); }
 function collapseRight() { $('#right').classList.add('collapsed'); setTimeout(resizeCharts, 220); }
-function resizeCharts() { state.charts.forEach((chart) => { try { chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } }); if (statsState.chart) { try { statsState.chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } } }
+function resizeCharts() { state.charts.forEach((chart) => { try { chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } }); if (statsState.chart) { try { statsState.chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } } if (adminState.chart) { try { adminState.chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } } }
 
 async function copyText(text, btn) {
   if (!text) { addSystem('当前没有可复制的 SQL', 'error'); return; }
@@ -821,7 +841,7 @@ function renderEvalTimeout() {
   $('#evalReload').onclick = loadLatestReport;
 }
 
-function renderEvalReport(data) {
+function renderEvalReport(data, target) {
   const total = Number(data.total) || 0, passed = Number(data.passed) || 0;
   const rawRate = data.ex_rate;
   const rate = (rawRate === null || rawRate === undefined || !Number.isFinite(Number(rawRate))) ? (total ? passed / total : 0) : Number(rawRate);
@@ -837,7 +857,7 @@ function renderEvalReport(data) {
     const sql = failure.sql ? String(failure.sql) : '', shown = sql.length > 80 ? sql.slice(0, 80) + '…' : sql;
     return `<div class="failure"><div class="failure-q">${esc(failure.question || '（无问题）')}</div><div class="failure-err">${esc(failure.error || '未知错误')}</div>${sql ? `<div class="failure-sql">${esc(shown)}</div>` : ''}</div>`;
   }).join('') : '<div class="eval-empty-sub">全部通过，没有失败用例。</div>';
-  $('#evalBody').innerHTML = `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
+  (target || $('#evalBody')).innerHTML = `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
 }
 /* ===== 9. 统计分析面板 ===== */
 const STATS_EXCLUDE = new Set(['chart', 'summary_cn', 'warnings', 'kind', 'groups', 'columns', 'coefs', 'table_2x2']);
@@ -1093,7 +1113,7 @@ function buildStatsChartOption(spec, data) {
   const axis = { axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { lineStyle: { color: '#eef2f7' } } };
   const cat = { type: 'category', data: spec.categories || [], axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5e9f0' } }, axisLabel: { fontSize: 11, color: '#7a8699' } };
   if (spec.type === 'scatter') {
-    return { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: { ...axis, type: 'value', name: spec.x_name || '' }, yAxis: { ...axis, type: 'value', name: spec.y_name || '' }, series: [{ type: 'scatter', symbolSize: 6, itemStyle: { opacity: .72 }, data: Array.isArray(spec.points) ? spec.points : [] }] };
+    return applyChartDefaults({ ...base, tooltip: { trigger: 'item', confine: true }, xAxis: { ...axis, type: 'value', name: spec.x_name || '' }, yAxis: { ...axis, type: 'value', name: spec.y_name || '' }, series: [{ type: 'scatter', symbolSize: 6, itemStyle: { opacity: .72 }, data: Array.isArray(spec.points) ? spec.points : [] }] }, 0, false);
   }
   if (spec.type === 'qq') {
     const pts = Array.isArray(spec.points) ? spec.points : (data && Array.isArray(data.points) ? data.points : []);
@@ -1102,28 +1122,28 @@ function buildStatsChartOption(spec, data) {
     pts.forEach((p) => { const x = Array.isArray(p) && p[0] !== null && p[0] !== undefined ? Number(p[0]) : NaN; if (Number.isFinite(x)) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); } });
     const option = { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: { ...axis, type: 'value', name: spec.x_name || '', scale: true, nameTextStyle: { fontSize: 11, color: '#7a8699' } }, yAxis: { ...axis, type: 'value', name: spec.y_name || '', scale: true, nameTextStyle: { fontSize: 11, color: '#7a8699' } }, series: [{ name: '样本分位数', type: 'scatter', symbolSize: 4, itemStyle: { opacity: .5 }, data: pts }] };
     if (Number.isFinite(slope) && Number.isFinite(intercept) && Number.isFinite(xmin) && Number.isFinite(xmax)) option.series.push({ name: '参考线', type: 'line', showSymbol: false, silent: true, tooltip: { show: false }, lineStyle: { type: 'dashed', color: '#94a3b8', width: 1.5 }, data: [[xmin, slope * xmin + intercept], [xmax, slope * xmax + intercept]] });
-    return option;
+    return applyChartDefaults(option, 0, false);
   }
   if (spec.type === 'band') {
     const x = Array.isArray(spec.x) ? spec.x : [], lower = Array.isArray(spec.lower) ? spec.lower : [], upper = Array.isArray(spec.upper) ? spec.upper : [];
     const width = upper.map((v, i) => { const hi = v === null || v === undefined ? NaN : Number(v), lo = lower[i] === null || lower[i] === undefined ? NaN : Number(lower[i]); return Number.isFinite(hi) && Number.isFinite(lo) ? Math.max(0, hi - lo) : 0; });
     const xAxis = { ...cat, data: x, axisTick: { show: true, alignWithLabel: true } };
-    return { ...base, tooltip: { trigger: 'axis', confine: true }, xAxis, yAxis: { ...axis, type: 'value', scale: true }, series: [
+    return applyChartDefaults({ ...base, tooltip: { trigger: 'axis', confine: true }, legend: { data: ['上界', spec.y_name || '拟合值', '下界'] }, xAxis, yAxis: { ...axis, type: 'value', scale: true }, series: [
       { name: '下界', type: 'line', data: lower, symbol: 'none', stack: 'band', lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
       { name: '区间', type: 'line', data: width, symbol: 'none', stack: 'band', lineStyle: { opacity: 0 }, areaStyle: { color: 'rgba(37,99,235,.13)' }, silent: true, tooltip: { show: false } },
       { name: '上界', type: 'line', data: upper, symbol: 'none', lineStyle: { type: 'dashed', color: '#bfdbfe', width: 1.5 } },
       { name: spec.y_name || '拟合值', type: 'line', data: Array.isArray(spec.y) ? spec.y : [], symbol: 'none', lineStyle: { color: '#2563eb', width: 2 }, itemStyle: { color: '#2563eb' } },
       { name: '下界', type: 'line', data: lower, symbol: 'none', lineStyle: { type: 'dashed', color: '#bfdbfe', width: 1.5 } }
-    ] };
+    ] }, x.length, false);
   }
   if (spec.type === 'boxplot') {
-    return { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: cat, yAxis: { ...axis, type: 'value' }, series: [{ type: 'boxplot', data: Array.isArray(spec.boxes) ? spec.boxes : [], itemStyle: { color: '#dbeafe', borderColor: '#2563eb' } }] };
+    return applyChartDefaults({ ...base, tooltip: { trigger: 'item', confine: true }, xAxis: cat, yAxis: { ...axis, type: 'value' }, series: [{ type: 'boxplot', data: Array.isArray(spec.boxes) ? spec.boxes : [], itemStyle: { color: '#dbeafe', borderColor: '#2563eb' } }] }, (spec.categories || []).length, false);
   }
   if (spec.type === 'bar' || spec.type === 'histogram') {
     const series = Array.isArray(spec.series) ? spec.series : [];
     const option = { ...base, tooltip: { trigger: 'axis', confine: true }, xAxis: cat, yAxis: { ...axis, type: 'value' }, series: series.map((s) => ({ name: s.name || '数值', type: 'bar', barMaxWidth: spec.type === 'histogram' ? 28 : 26, itemStyle: { borderRadius: [4, 4, 0, 0] }, data: Array.isArray(s.data) ? s.data : [] })) };
     if (series.length > 1) option.legend = { bottom: 0, textStyle: { fontSize: 11, color: '#7a8699' } };
-    return option;
+    return applyChartDefaults(option, (spec.categories || []).length, false);
   }
   return null;
 }
@@ -1134,6 +1154,7 @@ function renderStatsResult(data) {
   let html = '';
   if (data.summary_cn) html += `<div class="stats-summary">${esc(data.summary_cn)}</div>`;
   if (warnings.length) html += `<div class="stats-warn">${warnings.map((w) => `<div>⚠ ${esc(w)}</div>`).join('')}</div>`;
+  if (spec && typeof echarts !== 'undefined') html += '<div class="result-tools"><button class="mini-btn" data-act="stats-png" type="button">导出 PNG</button></div>';
   if (spec && typeof echarts !== 'undefined') html += `<div class="chart-card"><div class="chart-title">${esc(spec.title || STATS_CHART_TITLE[spec.type] || '结果图表')}</div><div class="chart-box" id="stChart"></div></div>`;
   else if (spec) html += '<div class="chart-fallback">图表库未加载，仅显示指标与表格</div>';
   const metrics = statsMetricRows(data);
@@ -1150,7 +1171,157 @@ function renderStatsResult(data) {
     } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表渲染失败，已降级为表格')); }
   });
 }
-/* ===== 10. 事件绑定与初始化 ===== */
+/* ===== 10. 导出 ===== */
+function fileStamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+function downloadBlob(name, blob) { const url = URL.createObjectURL(blob), a = h('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+function downloadDataUrl(url, name) { const a = h('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); }
+function csvCell(v) { const s = v === null || v === undefined ? '' : String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function exportResultCsv(msg) {
+  const data = msg._data || {}, cols = data.columns || [], rows = sortedRows(data);
+  if (!cols.length) { addSystem('当前结果没有可导出的数据', 'error'); return; }
+  const text = '\uFEFF' + [cols.map(csvCell).join(',')].concat(rows.map((row) => cols.map((_, i) => csvCell(row ? row[i] : '')).join(','))).join('\r\n');
+  downloadBlob('分析结果_' + fileStamp() + '.csv', new Blob([text], { type: 'text/csv;charset=utf-8' }));
+}
+function exportResultPng(msg) {
+  if (!msg._chart) { addSystem('当前结果没有图表，无法导出 PNG', 'error'); return; }
+  try { downloadDataUrl(msg._chart.getDataURL({ pixelRatio: 2, backgroundColor: '#fff' }), '分析图表_' + fileStamp() + '.png'); }
+  catch (err) { addSystem('导出图表失败：' + (err.message || '未知错误'), 'error'); }
+}
+function exportStatsPng() {
+  if (!statsState.chart) { statsHint('当前结果没有图表，无法导出 PNG'); return; }
+  try { downloadDataUrl(statsState.chart.getDataURL({ pixelRatio: 2, backgroundColor: '#fff' }), '统计图表_' + fileStamp() + '.png'); }
+  catch (err) { statsHint('导出图表失败：' + (err.message || '未知错误')); }
+}
+/* ===== 11. 管理后台 ===== */
+const adminState = { tab: 'overview', overview: null, filter: 'all', expanded: null, steps: null, chart: null };
+const ADMIN_TITLES = { overview: '概览', records: '问答记录', sources: '数据源', eval: '评测' };
+function disposeAdminChart() { if (adminState.chart) { try { adminState.chart.dispose(); } catch (_) { /* 忽略 */ } adminState.chart = null; } }
+function updateAdminTabs() {
+  $$('#adminModal .admin-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.atab === adminState.tab));
+  $('#adminTitle').textContent = ADMIN_TITLES[adminState.tab] || '管理后台';
+}
+function openAdmin() {
+  closeEval(); closeStats(); disposeAdminChart();
+  adminState.tab = 'overview'; adminState.overview = null; adminState.expanded = null; adminState.steps = null; adminState.filter = 'all';
+  $('#adminModal').classList.add('open'); updateAdminTabs(); loadAdminTab();
+}
+function closeAdmin() { $('#adminModal').classList.remove('open'); disposeAdminChart(); }
+function switchAdminTab(tab) {
+  if (!ADMIN_TITLES[tab]) return;
+  adminState.tab = tab; adminState.expanded = null; adminState.steps = null; updateAdminTabs(); disposeAdminChart();
+  if (tab === 'eval') loadAdminEval(); else if (adminState.overview) renderAdminTab(); else loadAdminTab();
+}
+async function loadAdminTab() {
+  if (adminState.tab === 'eval') return loadAdminEval();
+  const tab = adminState.tab;
+  $('#adminBody').innerHTML = '<div class="eval-loading">加载中…</div>';
+  try {
+    const res = await apiFetch('/api/admin/overview?limit=50&days=7');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    adminState.overview = data;
+    if (adminState.tab === tab) renderAdminTab();
+  } catch (err) { if (adminState.tab === tab) $('#adminBody').innerHTML = `<div class="eval-error">加载管理后台失败：${esc(err.message || '网络错误')}</div>`; }
+}
+function renderAdminTab() { if (!adminState.overview) return; if (adminState.tab === 'records') renderAdminRecords(); else if (adminState.tab === 'sources') renderAdminSources(); else renderAdminOverview(); }
+function adminTime(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  let n = Number(v); if (Number.isFinite(n)) { if (n < 1e11) n *= 1000; const d = new Date(n); if (!Number.isNaN(d.getTime())) return d.toTimeString().slice(0, 8); }
+  const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toTimeString().slice(0, 8);
+}
+function adminDate(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  let n = Number(v); if (Number.isFinite(n)) { if (n < 1e11) n *= 1000; const d = new Date(n); if (!Number.isNaN(d.getTime())) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+  const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('zh-CN', { hour12: false });
+}
+function renderAdminOverview() {
+  disposeAdminChart();
+  const data = adminState.overview || {}, s = data.stats || {}, daily = Array.isArray(data.daily) ? data.daily : [];
+  const cards = [['数据源数', nf(s.datasources)], ['提问次数', nf(s.traces)], ['累计 token', nf(s.tokens)], ['累计费用', '≈¥' + ((Number(s.cost_usd) || 0) * USD_TO_CNY).toFixed(4)]]
+    .map(([label, value]) => `<div class="metric-card"><div class="metric-value">${esc(value)}</div><div class="metric-label">${label}</div></div>`).join('');
+  const statusCard = `<div class="metric-card"><div class="metric-value admin-split"><span style="color:var(--green)">${nf(s.ok)}</span> / <span style="color:var(--orange)">${nf(s.suspect)}</span> / <span style="color:var(--red)">${nf(s.failed)}</span></div><div class="metric-label">成功 / 存疑 / 失败</div></div>`;
+  let html = `<div class="admin-stats">${cards}${statusCard}</div>`;
+  if (daily.length && typeof echarts !== 'undefined') html += `<div class="chart-card"><div class="chart-title">近 ${daily.length} 天提问数 / 平均耗时(ms)</div><div class="chart-box" id="adminChart" style="height:300px"></div></div>`;
+  else if (daily.length) html += '<div class="chart-fallback">图表库未加载</div>';
+  else html += '<div class="empty-result">暂无近 7 天数据</div>';
+  $('#adminBody').innerHTML = html;
+  if (!daily.length || typeof echarts === 'undefined') return;
+  requestAnimationFrame(() => {
+    if (!$('#adminModal').classList.contains('open')) return;
+    const box = $('#adminChart'); if (!box) return;
+    try {
+      const option = {
+        color: PALETTE,
+        grid: { left: 10, right: 18, bottom: 30, top: 30, containLabel: true },
+        xAxis: { type: 'category', data: daily.map((d) => String(d.date || '').slice(5)), axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5e9f0' } }, axisLabel: { fontSize: 11, color: '#7a8699' } },
+        yAxis: [
+          { type: 'value', name: '提问数', axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { lineStyle: { color: '#eef2f7' } }, nameTextStyle: { fontSize: 11, color: '#7a8699' } },
+          { type: 'value', name: '平均耗时(ms)', axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { show: false }, nameTextStyle: { fontSize: 11, color: '#7a8699' } }
+        ],
+        series: [
+          { name: '提问数', type: 'bar', barMaxWidth: 26, itemStyle: { borderRadius: [4, 4, 0, 0] }, data: daily.map((d) => Number(d.questions) || 0) },
+          { name: '平均耗时(ms)', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 6, data: daily.map((d) => Number(d.avg_latency_ms) || 0) }
+        ]
+      };
+      const chart = echarts.init(box); chart.setOption(applyChartDefaults(option, daily.length)); adminState.chart = chart;
+    } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表渲染失败')); }
+  });
+}
+function renderAdminRecords() {
+  const data = adminState.overview || {}, all = Array.isArray(data.recent) ? data.recent : [];
+  const recent = all.filter((r) => adminState.filter === 'all' || r.status === adminState.filter);
+  const opts = [['all', '全部'], ['suspect', '仅存疑'], ['failed', '仅失败']].map(([v, t]) => `<option value="${v}"${adminState.filter === v ? ' selected' : ''}>${t}</option>`).join('');
+  const rows = recent.map((r) => {
+    const id = r.trace_id || '', q = String(r.question || '（无问题）'), status = String(r.status || '');
+    const detail = adminState.expanded === id ? `<tr><td colspan="6">${renderAdminSteps(id)}</td></tr>` : '';
+    return `<tr class="admin-row" data-trace="${esc(id)}"><td>${adminTime(r.created_at)}</td><td title="${esc(q)}">${esc(q.length > 40 ? q.slice(0, 40) + '…' : q)}</td><td><span class="admin-badge ${esc(status)}">${esc(status || '—')}</span></td><td>${((Number(r.latency_ms) || 0) / 1000).toFixed(1)}s</td><td>≈¥${((Number(r.cost_usd) || 0) * USD_TO_CNY).toFixed(4)}</td><td>${nf(r.steps)}</td></tr>${detail}`;
+  }).join('');
+  $('#adminBody').innerHTML = `<div class="admin-toolbar"><span class="chat-sub">共 ${recent.length} 条记录</span><select id="adminFilter" class="admin-select">${opts}</select></div><div class="table-box"><div class="table-scroll"><table class="result-table"><thead><tr><th>时间</th><th>问题</th><th>状态</th><th>耗时</th><th>费用</th><th>步骤数</th></tr></thead><tbody>${rows || '<tr><td colspan="6">暂无记录</td></tr>'}</tbody></table></div></div>`;
+}
+function renderAdminSteps(id) {
+  if (!adminState.steps || adminState.steps.id !== id) return '<div class="eval-loading" style="padding:8px 0">加载中…</div>';
+  if (adminState.steps.error) return `<div class="eval-error" style="margin:0">加载轨迹步骤失败：${esc(adminState.steps.error)}</div>`;
+  const steps = Array.isArray(adminState.steps.data && adminState.steps.data.steps) ? adminState.steps.data.steps : [];
+  if (!steps.length) return '<div class="eval-empty-sub">该轨迹没有步骤记录。</div>';
+  return `<div class="admin-steps"><div class="trace-list">${steps.map((s, i) => `<div class="trace-item${s.stage === 'retry' ? ' retry' : ''}"><div class="trace-head"><span class="trace-name">${i + 1}. ${esc(STAGE_LABEL[s.stage] || s.stage || '阶段')}</span><span class="trace-time">${Number(s.duration_ms) || 0}ms</span></div><div class="trace-msg">${esc(s.message || '')}</div></div>`).join('')}</div></div>`;
+}
+async function toggleAdminTrace(id) {
+  if (!id) return;
+  if (adminState.expanded === id) { adminState.expanded = null; adminState.steps = null; renderAdminRecords(); return; }
+  adminState.expanded = id; adminState.steps = null; renderAdminRecords();
+  try {
+    const res = await apiFetch('/api/admin/traces/' + encodeURIComponent(id) + '/steps');
+    let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
+    if (!res.ok || !data || data.ok === false) throw new Error((data && data.detail) || ('HTTP ' + res.status));
+    if (adminState.expanded === id) adminState.steps = { id, data };
+  } catch (err) { if (adminState.expanded === id) adminState.steps = { id, error: err.message || '网络错误' }; }
+  if (adminState.tab === 'records' && adminState.expanded === id) renderAdminRecords();
+}
+function renderAdminSources() {
+  const data = adminState.overview || {}, sources = Array.isArray(data.sources) ? data.sources : [];
+  const rows = sources.map((s) => {
+    const tables = Array.isArray(s.tables) ? s.tables : [];
+    const names = tables.map((t) => t.name).filter(Boolean).join('、') || '—';
+    const total = tables.reduce((sum, t) => sum + (Number(t.rows) || 0), 0);
+    return `<tr><td>${esc(s.name || s.id)}</td><td>${esc(names)}</td><td>${nf(total)}</td><td>${adminDate(s.created_at)}</td><td><button class="mini-btn" data-admin-view="${esc(s.id)}" type="button">查看</button></td></tr>`;
+  }).join('');
+  $('#adminBody').innerHTML = `<div class="table-box"><div class="table-scroll"><table class="result-table"><thead><tr><th>名称</th><th>表名</th><th>行数</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="5">暂无数据源</td></tr>'}</tbody></table></div></div>`;
+}
+function adminViewSource(id) { closeAdmin(); if (state.sources.some((s) => s.id === id)) selectSource(id); else loadSources(id).catch((err) => addSystem('加载数据源失败：' + (err.message || '网络错误'), 'error')); }
+async function loadAdminEval() {
+  const tab = adminState.tab;
+  $('#adminBody').innerHTML = '<div class="eval-loading">加载中…</div>';
+  try {
+    const res = await apiFetch('/api/eval/reports/latest');
+    if (adminState.tab !== 'eval' || tab !== 'eval') return;
+    if (res.status === 404) { $('#adminBody').innerHTML = '<div class="eval-empty"><p>没有评测记录</p></div>'; return; }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data && data.status === 'running') { $('#adminBody').innerHTML = '<div class="eval-running"><span class="pulse"></span><span>评测进行中…</span></div>'; return; }
+    renderEvalReport(data || {}, $('#adminBody'));
+  } catch (err) { if (adminState.tab === 'eval') $('#adminBody').innerHTML = `<div class="eval-error">读取评测报告失败：${esc(err.message || '网络错误')}</div>`; }
+}
+/* ===== 12. 事件绑定与初始化 ===== */
 function bindEvents() {
   $('#uploadBtn').addEventListener('click', () => $('#fileInput').click());
   $('#dropzone').addEventListener('click', () => $('#fileInput').click());
@@ -1183,9 +1354,20 @@ function bindEvents() {
   $('#stMethod').addEventListener('change', () => { statsState.method = $('#stMethod').value; renderStatsParams(); });
   $('#stTable').addEventListener('change', () => { statsState.table = $('#stTable').value; renderStatsParams(); });
   $('#stRun').addEventListener('click', runStats);
+  $('#stResult').addEventListener('click', (event) => { if (event.target.closest('[data-act="stats-png"]')) exportStatsPng(); });
+  $('#adminBtn').addEventListener('click', openAdmin);
+  $('#adminClose').addEventListener('click', closeAdmin);
+  $('#adminRefresh').addEventListener('click', () => loadAdminTab());
+  $$('#adminModal .admin-tab').forEach((btn) => btn.addEventListener('click', () => switchAdminTab(btn.dataset.atab)));
+  $('#adminBody').addEventListener('click', (event) => {
+    const view = event.target.closest('[data-admin-view]');
+    if (view) { adminViewSource(view.dataset.adminView); return; }
+    const row = event.target.closest('tr[data-trace]'); if (row) toggleAdminTrace(row.dataset.trace);
+  });
+  $('#adminBody').addEventListener('change', (event) => { if (event.target.id === 'adminFilter') { adminState.filter = event.target.value; renderAdminRecords(); } });
   $('#loginForm').addEventListener('submit', doLogin);
   $('#tokenBtn').addEventListener('click', () => { writeToken(''); window.location.reload(); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeEval(); closeStats(); } });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeEval(); closeStats(); closeAdmin(); } });
   const ta = $('#composer');
   ta.addEventListener('input', autoGrow);
   ta.addEventListener('keydown', (event) => {
@@ -1196,10 +1378,19 @@ function bindEvents() {
     const box = $('#messages'); state.pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   });
   $('#messages').addEventListener('click', (event) => {
+    const th = event.target.closest('th[data-sort]');
+    if (th) {
+      const msg = th.closest('.msg'); if (!msg || !msg._data) return;
+      const idx = Number(th.dataset.sort), prev = msg._data._sort;
+      msg._data._sort = { index: idx, dir: prev && prev.index === idx && prev.dir === 'asc' ? 'desc' : 'asc' };
+      refreshResultTable(msg); return;
+    }
     const btn = event.target.closest('.mini-btn'); if (!btn) return;
     const msg = btn.closest('.msg'), sql = (msg && msg._data && msg._data.sql) || '';
     if (btn.dataset.act === 'view-sql') { setSql(sql || state.currentSql); activateTab('sql'); expandRight(); }
     else if (btn.dataset.act === 'copy-sql') copyText(sql, btn);
+    else if (btn.dataset.act === 'export-csv') exportResultCsv(msg);
+    else if (btn.dataset.act === 'export-png') exportResultPng(msg);
   });
   $$('.chip').forEach((chip) => chip.addEventListener('click', () => {
     const input = $('#composer'); input.value = chip.textContent; autoGrow(); input.focus();
