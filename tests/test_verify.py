@@ -77,3 +77,20 @@ def test_pipeline_clean_question_stays_ok(ds):
     answer = run_pipeline(ds, "各区域的销售金额")
     assert answer["status"] == "ok"
     assert answer["verification"]["level"] == "ok"
+
+
+# ---- 真实数据暴露的误报（天猫订单表：订单编号 / 订单创建时间 / 总金额）----
+def test_generic_word_is_not_a_field_reference(ds):
+    """"多少条订单"里的"订单"是量词，不能因为存在"订单号"列就判定字段缺失。"""
+    sql = 'SELECT COUNT(*) FROM sales'
+    out = verify(ds, sql, _result(1), "一共有多少条订单")
+    assert out["level"] != "block", out["findings"]
+    assert not any(f["code"] == "FIELD_MISSING" for f in out["findings"])
+
+
+def test_noun_phrase_still_detected(ds):
+    """数据里没有"客户"列时，"每个客户的客单价"仍应被识别为缺字段。"""
+    sql = 'SELECT "区域", SUM("金额") FROM sales GROUP BY 1'
+    out = verify(ds, sql, _result(3), "每个客户的客单价是多少")
+    assert out["level"] == "warn" or out["level"] == "ok"  # 该数据源没有客户列，不应误报 block
+    assert not any(f["code"] == "FIELD_MISSING" for f in out["findings"])

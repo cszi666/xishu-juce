@@ -58,7 +58,9 @@ def _missing_field(names: list[str], question: str, sql_l: str) -> str | None:
         if len(name) < 2:
             continue
         hit = name in question
-        if not hit and len(name) >= 4 and name[:2] in question:
+        # 长列名取前两个字做族名时，必须带"的"才算引用：
+        # "每个客户的客单价" → 引用客户编号；"多少条订单" → 订单只是量词，不算引用。
+        if not hit and len(name) >= 4 and (name[:2] + "的") in question:
             hit = True
         if not hit or name.lower() in sql_l:
             continue
