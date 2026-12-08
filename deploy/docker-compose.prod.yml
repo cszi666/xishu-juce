@@ -1,0 +1,67 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: xishujuce-app
+    env_file:
+      - .env.prod
+    environment:
+      SQLENS_DATA_DIR: /data
+    volumes:
+      - ../data:/data
+    expose:
+      - "8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    # DuckDB 单进程写：只允许一个 worker，容器也限制内存
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G
+
+  mysql:
+    image: mysql:8.0
+    container_name: xishujuce-mysql
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env.prod 里设置}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sqlens}
+      MYSQL_USER: ${MYSQL_USER:-sqlens}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.prod 里设置}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1",
+             "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1.2G
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: xishujuce-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - nginx_logs:/var/log/nginx
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  nginx_logs:

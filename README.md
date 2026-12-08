@@ -187,27 +187,19 @@ sqlens/
 
 ## 8. 云端部署（答辩前）
 
-本地开发不需要 Docker；部署时用：
+部署包已经备好，完整步骤见 [deploy/README.md](<deploy/README.md>)。服务器到手后是四条命令：
 
 ```bash
-# 服务器上（Ubuntu 22.04 起）
-git clone <你的仓库> && cd sqlens
-cp .env.example .env      # 改 SQLENS_LLM_MODE 等
-docker compose up -d --build
+sudo mkdir -p /opt && cd /opt
+sudo git clone https://github.com/cszi666/xishu-juce.git xishujuce
+cd xishujuce && sudo bash deploy/install.sh      # 装 Docker / Compose / 时区
+
+cd deploy && cp .env.prod.example .env.prod      # 填令牌与密码
+sudo bash deploy.sh                              # 构建 + 启动 + 健康检查
 ```
 
-`docker-compose.yml` 已把 `data/` 挂到宿主机，容器重建不丢数据。
-若用 Nginx 反代，注意为 `/api/chat` 关闭缓冲：
-
-```nginx
-location /api/chat {
-    proxy_pass http://127.0.0.1:8000;
-    proxy_buffering off;
-    proxy_read_timeout 120s;
-    proxy_set_header Connection '';
-    proxy_http_version 1.1;
-}
-```
+`deploy/` 里包含：三容器编排（app + mysql + nginx）、关缓冲的 Nginx 配置、
+幂等的部署脚本、备份脚本。本地的 `docker-compose.yml` 只是单机开发用的简化版。
 
 拿到公网地址后，答辩现场只需要一个浏览器。
 
