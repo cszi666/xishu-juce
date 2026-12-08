@@ -1045,7 +1045,7 @@ const STATS_METHODS = [
     { key: 'column', label: '数值字段', type: 'column', defIndex: 0 }],
     payload: (v, ds, table) => ({ datasource_id: ds, table, column: v.column }) }
 ];
-const statsState = { detail: null, tables: [], table: '', method: 'describe', running: false, chart: null };
+const statsState = { detail: null, result: null, tables: [], table: '', method: 'describe', running: false, chart: null };
 
 function openStats() {
   $('#statsModal').classList.add('open');
@@ -1179,6 +1179,7 @@ async function runStats() {
   try {
     const data = await postJson(cfg.path, payload);
     if (!data || typeof data !== 'object' || !data.kind) throw new Error('返回结果格式不正确');
+    statsState.result = data;   // 记住"这一次的统计结果"，供「转入对话」使用
     renderStatsResult(data);
   } catch (err) {
     $('#stResult').innerHTML = `<div class="eval-error">计算失败：${esc(err.message || '网络错误')}</div>`;
@@ -1280,7 +1281,7 @@ function buildStatsChartOption(spec, data) {
 }
 function disposeStatsChart() { if (statsState.chart) { try { statsState.chart.dispose(); } catch (_) { /* 忽略 */ } statsState.chart = null; } }
 function statsToChat() {
-  const data = statsState.detail;
+  const data = statsState.result;
   if (!data) { addSystem('还没有统计分析结果，先运行一次分析', 'error'); return; }
   const name = (STATS_METHODS.find((m) => m.id === statsState.method) || {}).name || '统计分析';
   const parts = ['【统计分析】' + name];
