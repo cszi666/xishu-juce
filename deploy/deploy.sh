@@ -24,7 +24,7 @@ else
 fi
 
 echo "== 构建并启动 =="
-$DC -f docker-compose.prod.yml up -d --build
+$DC --env-file .env.prod -f docker-compose.prod.yml up -d --build
 
 echo "== 等待健康检查 =="
 for i in $(seq 1 40); do
@@ -35,14 +35,14 @@ for i in $(seq 1 40); do
   fi
   sleep 3
   if [ "$i" -eq 40 ]; then
-    echo "!! 健康检查超时，查看日志：$DC -f docker-compose.prod.yml logs --tail=80 app"
+    echo "!! 健康检查超时，查看日志：$DC --env-file .env.prod -f docker-compose.prod.yml logs --tail=80 app"
     exit 1
   fi
 done
 
 echo "== 当前状态 =="
 curl -s http://127.0.0.1/api/health; echo
-$DC -f docker-compose.prod.yml ps
+$DC --env-file .env.prod -f docker-compose.prod.yml ps
 
 PUBLIC_IP=$(curl -s --max-time 5 https://api.ipify.org || echo "服务器公网IP")
 cat <<EOF
@@ -52,7 +52,7 @@ cat <<EOF
 
 常用命令：
   查看日志   $DC -f docker-compose.prod.yml logs -f app
-  重启应用   $DC -f docker-compose.prod.yml restart app
-  停止全部   $DC -f docker-compose.prod.yml down
+  重启应用   $DC --env-file .env.prod -f docker-compose.prod.yml restart app
+  停止全部   $DC --env-file .env.prod -f docker-compose.prod.yml down
   备份数据   sudo bash backup.sh
 EOF
