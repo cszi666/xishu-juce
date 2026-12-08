@@ -170,7 +170,11 @@ def _rows(sql: str, params: tuple | list = ()) -> list[dict]:
         conn = _db()
         if _backend == "mysql":
             with conn.cursor() as cur:
-                cur.execute(_sql(sql), params)
+                # 空参数时要省略 args，否则 pymysql 会把 SQL 里的 % 当占位符
+                if params:
+                    cur.execute(_sql(sql), params)
+                else:
+                    cur.execute(_sql(sql))
                 return list(cur.fetchall())
         cur = conn.execute(_sql(sql), params)
         return [dict(r) for r in cur.fetchall()]
@@ -186,7 +190,10 @@ def _write(sql: str, params: tuple | list = ()) -> None:
         conn = _db()
         if _backend == "mysql":
             with conn.cursor() as cur:
-                cur.execute(_sql(sql), params)
+                if params:
+                    cur.execute(_sql(sql), params)
+                else:
+                    cur.execute(_sql(sql))
             return
         conn.execute(_sql(sql), params)
         conn.commit()
