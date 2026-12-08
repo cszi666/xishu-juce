@@ -51,11 +51,17 @@ def _suggestions(ds: dict) -> list[str]:
     if not tables:
         return []
     cols = tables[0].get("columns", [])
-    numeric = [c["name"] for c in cols if any(h in c["type"].upper()
-                                              for h in ("INT", "DOUBLE", "DECIMAL", "REAL", "NUMERIC"))]
+
+    def is_id(name: str) -> bool:
+        low = name.lower()
+        return any(k in low for k in ("编号", "序号", "id", "代码", "单号"))
+
+    numeric = [c["name"] for c in cols
+               if any(h in c["type"].upper() for h in ("INT", "DOUBLE", "DECIMAL", "REAL", "NUMERIC"))
+               and not is_id(c["name"])]
     dates = [c["name"] for c in cols if any(h in c["type"].upper() for h in ("DATE", "TIME"))]
     cats = [c for c in cols if c["name"] not in numeric and c["name"] not in dates
-            and (c.get("distinct") or 99) <= 50]
+            and not is_id(c["name"]) and (c.get("distinct") or 99) <= 50]
 
     out = [f"一共有多少行数据（表 {tables[0]['name']}）？"]
     if cats and numeric:
@@ -66,6 +72,8 @@ def _suggestions(ds: dict) -> list[str]:
         out.append(f"「{dates[0]}」按月看「{numeric[0]}」的趋势")
     elif numeric:
         out.append(f"「{numeric[0]}」的平均值是多少")
+    elif dates:
+        out.append(f"「{dates[0]}」最近 30 天的记录有多少条")
     return out[:3]
 
 
