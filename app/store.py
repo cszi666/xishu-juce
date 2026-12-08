@@ -328,3 +328,42 @@ def stats() -> dict[str, Any]:
         "traces": _rows("SELECT COUNT(*) AS c FROM trace")[0]["c"],
         "eval_runs": _rows("SELECT COUNT(*) AS c FROM eval_run")[0]["c"],
     }
+
+def recent_traces_full(limit: int = 200) -> list[dict]:
+    """管理后台用：取最近 N 条轨迹的完整字段（含 tokens / steps）。"""
+    rows = _rows(
+        "SELECT trace_id,datasource_id,question,sql_text,status,latency_ms,tokens_json,"
+        "cost_usd,steps_json,created_at FROM trace ORDER BY created_at DESC LIMIT ?",
+        (int(limit),),
+    )
+    out = []
+    for row in rows:
+        try:
+            tokens = json.loads(row.get("tokens_json") or "{}")
+        except Exception:  # noqa: BLE001
+            tokens = {}
+        try:
+            steps = json.loads(row.get("steps_json") or "[]")
+        except Exception:  # noqa: BLE001
+            steps = []
+        out.append({
+            "trace_id": row["trace_id"],
+            "datasource_id": row["datasource_id"],
+            "question": row["question"],
+            "sql": row.get("sql_text"),
+            "status": row.get("status"),
+            "latency_ms": row.get("latency_ms"),
+            "tokens": tokens,
+            "cost_usd": row.get("cost_usd"),
+            "steps": steps,
+            "created_at": row.get("created_at"),
+        })
+    return out
+
+
+def count_traces() -> int:
+    return int(_rows("SELECT COUNT(*) AS c FROM trace")[0]["c"])
+
+
+def count_eval_runs() -> int:
+    return int(_rows("SELECT COUNT(*) AS c FROM eval_run")[0]["c"])

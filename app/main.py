@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import store
-from app.api import auth, chat, datasources, evals_api, sql, stats as stats_api, traces
+from app.api import admin, auth, chat, datasources, evals_api, sql, stats as stats_api, traces
 from app.config import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s | %(message)s")
@@ -39,7 +39,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, datasources, chat, sql, traces, evals_api, stats_api):
+for module in (auth, admin, datasources, chat, sql, traces, evals_api, stats_api):
     app.include_router(module.router, prefix="/api")
 
 
