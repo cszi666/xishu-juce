@@ -39,6 +39,9 @@ scp -i "C:\Users\cszi\.ssh\你的密钥.pem" sqlens.tar.gz root@服务器IP:/opt
 cd /opt && tar -xzf sqlens.tar.gz && mv sqlens xishujuce
 ```
 
+> **登录用户名不一定是 root。** 阿里云较新的 Ubuntu 22.04 公共镜像支持 `ecs-user` 作为默认用户，
+> 用密钥登录时可能是 `ssh -i key.pem ecs-user@IP`；进去后 `sudo -i` 即可拿到 root。
+> 如果 `root@` 报 `Permission denied (publickey)`，换成 `ecs-user@` 再试，不要急着改 sshd 配置。
 ## 二、初始化与配置
 
 ```bash

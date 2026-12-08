@@ -119,6 +119,18 @@
 | ECS-e 实例（1:4） | 4 vCPU 16 GiB | 0.70416 元/时 | ≈426 h | ❌ 同上 |
 | T4 卡 GN6i GPU | 4 vCPU 15 GiB | 11.672 元/时 | ≈26 h | ❌ 与项目无关 |
 
+**卡片名 ↔ 实例规格名对照（进到规格表后按这个名字搜，别按规格族猜）**
+
+| 学生权益卡片 | 实例规格名 | 参考价（按量） |
+|---|---|---|
+| **ECS-e 实例（1:2）2 vCPU 4 GiB** | **`ecs.e-c1m2.large`** | ¥0.225/时 |
+| ECS-u1 实例（1:2）2 vCPU 4 GiB | `ecs.u1-c1m2.large` | ≈¥0.38/时 |
+| ECS-e 实例（1:1）2 vCPU 2 GiB | `ecs.e-c1m1.large` | ¥0.094/时 |
+| ECS-e 实例（1:2）4 vCPU 8 GiB | `ecs.e-c1m2.xlarge` | ¥0.45/时 |
+| ECS-c7 实例（1:2）4 vCPU 8 GiB | `ecs.c7.xlarge` | ≈¥0.86/时 |
+
+> 规格表里还有 `ecs.u2a-c1m2.large`（2 核 4G，AMD，¥0.2733/时）、`ecs.c9i.large`（2 核 4G，¥0.3873/时）等同规格机器，**价格更高且不一定在券的可用清单里**——认准 `ecs.e-c1m2.large` 这一行点。
+
 **算账方式**：`300 ÷ 单价 = 可用小时数`。按「每天只开 4 小时」算，2 核 4G 的 e 实例能用 **≈295 天**，完全够一个毕设周期。
 
 **按量付费的 3 个额外坑（和包年包月不同）**
@@ -231,9 +243,11 @@ icacls "C:\Users\<你的用户名>\.ssh\sqlens-key.pem" /inheritance:r /grant:r 
 ```
 
 ```bash
-# 连接（Ubuntu 镜像默认用户是 root；若控制台提示是 ubuntu 用户就换成 ubuntu@）
+# 连接：用户名可能是 root / ecs-user / ubuntu 三种之一，以控制台「远程连接」提示为准
 ssh -i "C:\Users\<你的用户名>\.ssh\sqlens-key.pem" root@47.x.x.x
 ```
+
+> **用户名坑**：新版阿里云 Ubuntu 22.04 公共镜像在下单页会提示「该镜像支持使用 `ecs-user` 作为默认用户」。若 `root@` 被拒绝（`Permission denied (publickey)`），改用 `ecs-user@` 再试；进去后 `sudo -i` 即得 root 权限。**三种用户名都不要改密码，密钥登录加 sudo 就是正确姿势。**
 
 ```bash
 # 调试用：把服务器 127.0.0.1:8000 映射到本机 8000，不用开放任何端口
@@ -241,7 +255,9 @@ ssh -i "C:\Users\<你的用户名>\.ssh\sqlens-key.pem" -L 8000:127.0.0.1:8000 r
 ```
 
 6. 首次连接会提示 `Are you sure you want to continue connecting (yes/no/[fingerprint])?`，输入 `yes` 回车。
-7. 连上后提示符变成 `root@iZxxxxx:~#` 即成功。
+7. 连上后提示符变成 `root@iZxxxxx:~#` 或 `ecs-user@iZxxxxx:~$` 即成功（后者先执行 `sudo -i`）。
+
+> **若确认是 `ecs-user` 登录**：Ubuntu 22.04 公共镜像默认用户对应的是普通用户，root 的 SSH 登录可能被禁用。此时用 `sudo -i` 切换到 root 即可，**不要**去改 `PermitRootLogin`——没必要，`sudo -i` 等价且更安全。
 
 **⚠️ 绝对不能做的事**
 
