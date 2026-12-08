@@ -31,8 +31,17 @@ def is_overview_question(question: str) -> bool:
     q = question.strip()
     if any(p in q for p in OVERVIEW_PATTERNS):
         return True
-    short_meta = ("这些数据", "这份数据", "这个数据", "这表")
-    return len(q) <= 18 and any(p in q for p in short_meta)
+    short_meta = ("这些数据", "这份数据", "这个数据", "这表", "这张表", "这个表格")
+    data_words = ("多少", "统计", "合计", "平均", "最大", "最小", "趋势", "排名", "占比", "每个", "各")
+    if len(q) <= 18 and any(p in q for p in short_meta):
+        # "这张表里华东有多少" 是查数，不是问数据含义
+        return not any(w in q for w in data_words)
+    # "……是什么 / 干啥的 / 做什么的" + 提到表或数据
+    tail = q.rstrip("？?。！! ")
+    if len(q) <= 16 and tail.endswith(("是什么", "是啥", "干啥的", "干什么的", "做什么的", "什么意思")):
+        if any(k in q for k in ("表", "数据", "字段", "列")):
+            return True
+    return False
 
 
 VAGUE_PATTERNS = ("做个数据分析", "分析一下", "分析数据", "看看数据", "帮我分析",

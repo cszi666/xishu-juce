@@ -63,3 +63,13 @@ def test_normal_question_still_goes_sql(ds):
     answer = run_pipeline(ds, "各收货地址的总金额")
     assert answer["status"] != "overview"
     assert answer["sql"]
+
+
+@pytest.mark.parametrize("q", ["这张表是什么", "这表是干啥的", "这份数据是啥", "这个表格什么意思"])
+def test_overview_paraphrases(q):
+    assert is_overview_question(q) is True
+
+
+@pytest.mark.parametrize("q", ["这张表里华东有多少", "各区域的金额", "一共有多少行"])
+def test_data_questions_not_overview(q):
+    assert is_overview_question(q) is False
