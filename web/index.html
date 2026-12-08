@@ -713,8 +713,8 @@ function renderEvalReport(data) {
 }
 /* ===== 9. 统计分析面板 ===== */
 const STATS_EXCLUDE = new Set(['chart', 'summary_cn', 'warnings', 'kind', 'groups', 'columns', 'coefs', 'table_2x2']);
-const STATS_LABEL = { n: '样本量', statistic: '统计量', p_value: 'p 值', df: '自由度', dof: '自由度', effect_size: '效应量', effect_name: '效应量名称', diff: '均值差', ci: '95% 置信区间', r: '相关系数', r2: 'R²', adj_r2: '调整 R²', estimate: '估计值', n_boot: 'Bootstrap 次数', mean: '均值', std: '标准差', p5: 'P5', p50: '中位数', p95: 'P95', prob_above: '超过阈值概率', required_n_per_group: '每组所需样本量', power: '功效', alpha: '显著性水平', n_per_group: '每组样本量' };
-const STATS_CHART_TITLE = { bar: '柱状图', histogram: '分布直方图', boxplot: '箱线图', scatter: '散点图' };
+const STATS_LABEL = { n: '样本量', table: '表', column: '字段', statistic: '统计量', p_value: 'p 值', df: '自由度', dof: '自由度', effect_size: '效应量', effect_name: '效应量名称', diff: '均值差', ci: '95% 置信区间', r: '相关系数', r2: 'R²', adj_r2: '调整 R²', estimate: '估计值', n_boot: 'Bootstrap 次数', mean: '均值', std: '标准差', p5: 'P5', p50: '中位数', p95: 'P95', prob_above: '超过阈值概率', required_n_per_group: '每组所需样本量', power: '功效', alpha: '显著性水平', n_per_group: '每组样本量' };
+const STATS_CHART_TITLE = { bar: '柱状图', histogram: '分布直方图', boxplot: '箱线图', scatter: '散点图', qq: 'QQ 图', band: '回归置信带' };
 const STATS_METHODS = [
   { id: 'describe', name: '描述统计', path: '/api/stats/describe', fields: [{ key: 'columns', label: '字段（可多选）', type: 'multi' }],
     payload: (v, ds, table) => ({ datasource_id: ds, table, columns: v.columns }) },
@@ -761,7 +761,10 @@ const STATS_METHODS = [
     { key: 'effect_size', label: '效应量', type: 'number', def: 0.5, step: 0.05 },
     { key: 'alpha', label: '显著性水平 α', type: 'number', def: 0.05, min: 0.001, max: 0.5, step: 0.01 },
     { key: 'power', label: '目标功效', type: 'number', def: 0.8, min: 0.1, max: 0.99, step: 0.05 }],
-    payload: (v) => ({ effect_size: v.effect_size, alpha: v.alpha, power: v.power, n_per_group: null }) }
+    payload: (v) => ({ effect_size: v.effect_size, alpha: v.alpha, power: v.power, n_per_group: null }) },
+  { id: 'qq', name: 'QQ 图（正态性）', path: '/api/stats/qq', fields: [
+    { key: 'column', label: '数值字段', type: 'column', defIndex: 0 }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, column: v.column }) }
 ];
 const statsState = { detail: null, tables: [], table: '', method: 'describe', running: false, chart: null };
 
@@ -957,12 +960,33 @@ function statsDetailTables(data) {
   }
   return html;
 }
-function buildStatsChartOption(spec) {
+function buildStatsChartOption(spec, data) {
   const base = { color: PALETTE, grid: { left: 10, right: 20, bottom: 10, top: 26, containLabel: true } };
   const axis = { axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { lineStyle: { color: '#eef2f7' } } };
   const cat = { type: 'category', data: spec.categories || [], axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5e9f0' } }, axisLabel: { fontSize: 11, color: '#7a8699' } };
   if (spec.type === 'scatter') {
     return { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: { ...axis, type: 'value', name: spec.x_name || '' }, yAxis: { ...axis, type: 'value', name: spec.y_name || '' }, series: [{ type: 'scatter', symbolSize: 6, itemStyle: { opacity: .72 }, data: Array.isArray(spec.points) ? spec.points : [] }] };
+  }
+  if (spec.type === 'qq') {
+    const pts = Array.isArray(spec.points) ? spec.points : (data && Array.isArray(data.points) ? data.points : []);
+    const ref = (data && data.reference) || {}, slope = Number(ref.slope), intercept = Number(ref.intercept);
+    let xmin = Infinity, xmax = -Infinity;
+    pts.forEach((p) => { const x = Array.isArray(p) && p[0] !== null && p[0] !== undefined ? Number(p[0]) : NaN; if (Number.isFinite(x)) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); } });
+    const option = { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: { ...axis, type: 'value', name: spec.x_name || '', scale: true, nameTextStyle: { fontSize: 11, color: '#7a8699' } }, yAxis: { ...axis, type: 'value', name: spec.y_name || '', scale: true, nameTextStyle: { fontSize: 11, color: '#7a8699' } }, series: [{ name: '样本分位数', type: 'scatter', symbolSize: 4, itemStyle: { opacity: .5 }, data: pts }] };
+    if (Number.isFinite(slope) && Number.isFinite(intercept) && Number.isFinite(xmin) && Number.isFinite(xmax)) option.series.push({ name: '参考线', type: 'line', showSymbol: false, silent: true, tooltip: { show: false }, lineStyle: { type: 'dashed', color: '#94a3b8', width: 1.5 }, data: [[xmin, slope * xmin + intercept], [xmax, slope * xmax + intercept]] });
+    return option;
+  }
+  if (spec.type === 'band') {
+    const x = Array.isArray(spec.x) ? spec.x : [], lower = Array.isArray(spec.lower) ? spec.lower : [], upper = Array.isArray(spec.upper) ? spec.upper : [];
+    const width = upper.map((v, i) => { const hi = v === null || v === undefined ? NaN : Number(v), lo = lower[i] === null || lower[i] === undefined ? NaN : Number(lower[i]); return Number.isFinite(hi) && Number.isFinite(lo) ? Math.max(0, hi - lo) : 0; });
+    const xAxis = { ...cat, data: x, axisTick: { show: true, alignWithLabel: true } };
+    return { ...base, tooltip: { trigger: 'axis', confine: true }, xAxis, yAxis: { ...axis, type: 'value', scale: true }, series: [
+      { name: '下界', type: 'line', data: lower, symbol: 'none', stack: 'band', lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
+      { name: '区间', type: 'line', data: width, symbol: 'none', stack: 'band', lineStyle: { opacity: 0 }, areaStyle: { color: 'rgba(37,99,235,.13)' }, silent: true, tooltip: { show: false } },
+      { name: '上界', type: 'line', data: upper, symbol: 'none', lineStyle: { type: 'dashed', color: '#bfdbfe', width: 1.5 } },
+      { name: spec.y_name || '拟合值', type: 'line', data: Array.isArray(spec.y) ? spec.y : [], symbol: 'none', lineStyle: { color: '#2563eb', width: 2 }, itemStyle: { color: '#2563eb' } },
+      { name: '下界', type: 'line', data: lower, symbol: 'none', lineStyle: { type: 'dashed', color: '#bfdbfe', width: 1.5 } }
+    ] };
   }
   if (spec.type === 'boxplot') {
     return { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: cat, yAxis: { ...axis, type: 'value' }, series: [{ type: 'boxplot', data: Array.isArray(spec.boxes) ? spec.boxes : [], itemStyle: { color: '#dbeafe', borderColor: '#2563eb' } }] };
@@ -982,7 +1006,7 @@ function renderStatsResult(data) {
   let html = '';
   if (data.summary_cn) html += `<div class="stats-summary">${esc(data.summary_cn)}</div>`;
   if (warnings.length) html += `<div class="stats-warn">${warnings.map((w) => `<div>⚠ ${esc(w)}</div>`).join('')}</div>`;
-  if (spec && typeof echarts !== 'undefined') html += `<div class="chart-card"><div class="chart-title">${esc(STATS_CHART_TITLE[spec.type] || '结果图表')}</div><div class="chart-box" id="stChart"></div></div>`;
+  if (spec && typeof echarts !== 'undefined') html += `<div class="chart-card"><div class="chart-title">${esc(spec.title || STATS_CHART_TITLE[spec.type] || '结果图表')}</div><div class="chart-box" id="stChart"></div></div>`;
   else if (spec) html += '<div class="chart-fallback">图表库未加载，仅显示指标与表格</div>';
   const metrics = statsMetricRows(data);
   if (metrics.length) html += statsTable(['指标', '数值'], metrics);
@@ -992,7 +1016,7 @@ function renderStatsResult(data) {
   requestAnimationFrame(() => {
     const box = $('#stChart'); if (!box) return;
     try {
-      const option = buildStatsChartOption(spec);
+      const option = buildStatsChartOption(spec, data);
       if (!option) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '不支持的图表类型，已降级为表格')); return; }
       const chart = echarts.init(box); chart.setOption(option); statsState.chart = chart;
     } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表渲染失败，已降级为表格')); }
