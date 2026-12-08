@@ -136,7 +136,7 @@ button{font:inherit;cursor:pointer}
 .stats-overlay{position:absolute;inset:0;background:rgba(15,23,42,.34);display:none;padding:14px;z-index:40}
 .stats-overlay.open{display:flex}
 .stats-card{flex:1;min-width:0;background:#fff;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden}
-.stats-body{flex:1;overflow:auto;padding:16px 18px 22px}
+.stats-body{flex:1;min-height:0;overflow:auto;padding:16px 18px 22px}
 .stats-form{border:1px solid var(--line);border-radius:10px;padding:14px;background:#fcfdff;margin-bottom:16px}
 .stats-controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 .stats-params{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:12px}
@@ -302,7 +302,7 @@ function fmtCell(value) {
 const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0 };
 /* ===== 1.5 鉴权：统一请求封装 ===== */
 const TOKEN_KEY = 'sqlens_token';
-function readToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; } }
+function readToken() { try { return (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (_) { return ''; } }
 function syncTokenBtn() {
   const btn = $('#tokenBtn'); if (!btn) return;
   const has = !!readToken(); btn.classList.toggle('has-token', has);
@@ -311,7 +311,8 @@ function syncTokenBtn() {
 function writeToken(token) { try { if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY); } catch (_) { /* 隐私模式等忽略 */ } syncTokenBtn(); }
 function askToken() {
   const input = window.prompt('请输入访问令牌（服务器 SQLENS_API_TOKEN）');
-  const token = input === null ? '' : input.trim(); if (token) writeToken(token); return token;
+  if (input === null) return '';
+  const token = input.trim(); writeToken(token); return token;
 }
 // 所有 /api/* 请求统一走这里：自动带 Bearer 头；401 时询问令牌并重试一次
 async function apiFetch(path, options) {
@@ -580,7 +581,7 @@ function activateTab(name) {
 
 function expandRight() { const right = $('#right'); if (!right.classList.contains('collapsed')) return; right.classList.remove('collapsed'); setTimeout(resizeCharts, 220); }
 function collapseRight() { $('#right').classList.add('collapsed'); setTimeout(resizeCharts, 220); }
-function resizeCharts() { state.charts.forEach((chart) => { try { chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } }); }
+function resizeCharts() { state.charts.forEach((chart) => { try { chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } }); if (statsState.chart) { try { statsState.chart.resize(); } catch (_) { /* 已销毁实例忽略 */ } } }
 
 async function copyText(text, btn) {
   if (!text) { addSystem('当前没有可复制的 SQL', 'error'); return; }
@@ -710,7 +711,294 @@ function renderEvalReport(data) {
   }).join('') : '<div class="eval-empty-sub">全部通过，没有失败用例。</div>';
   $('#evalBody').innerHTML = `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
 }
-/* ===== 9. 事件绑定与初始化 ===== */
+/* ===== 9. 统计分析面板 ===== */
+const STATS_EXCLUDE = new Set(['chart', 'summary_cn', 'warnings', 'kind', 'groups', 'columns', 'coefs', 'table_2x2']);
+const STATS_LABEL = { n: '样本量', statistic: '统计量', p_value: 'p 值', df: '自由度', dof: '自由度', effect_size: '效应量', effect_name: '效应量名称', diff: '均值差', ci: '95% 置信区间', r: '相关系数', r2: 'R²', adj_r2: '调整 R²', estimate: '估计值', n_boot: 'Bootstrap 次数', mean: '均值', std: '标准差', p5: 'P5', p50: '中位数', p95: 'P95', prob_above: '超过阈值概率', required_n_per_group: '每组所需样本量', power: '功效', alpha: '显著性水平', n_per_group: '每组样本量' };
+const STATS_CHART_TITLE = { bar: '柱状图', histogram: '分布直方图', boxplot: '箱线图', scatter: '散点图' };
+const STATS_METHODS = [
+  { id: 'describe', name: '描述统计', path: '/api/stats/describe', fields: [{ key: 'columns', label: '字段（可多选）', type: 'multi' }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, columns: v.columns }) },
+  { id: 'ttest', name: 't 检验', path: '/api/stats/ttest', fields: [
+    { key: 'value_col', label: '数值字段', type: 'column', defIndex: 0 }, { key: 'group_col', label: '分组字段', type: 'column', defIndex: 1 },
+    { key: 'group_a', label: '分组 A', type: 'text', placeholder: '如 是' }, { key: 'group_b', label: '分组 B', type: 'text', placeholder: '如 否' }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, value_col: v.value_col, group_col: v.group_col, group_a: v.group_a, group_b: v.group_b }) },
+  { id: 'anova', name: '方差分析', path: '/api/stats/anova', fields: [
+    { key: 'value_col', label: '数值字段', type: 'column', defIndex: 0 }, { key: 'group_col', label: '分组字段', type: 'column', defIndex: 1 },
+    { key: 'max_groups', label: '最大分组数', type: 'number', def: 10, min: 2, max: 50 }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, value_col: v.value_col, group_col: v.group_col, max_groups: v.max_groups }) },
+  { id: 'chi2', name: '卡方检验', path: '/api/stats/chi2', fields: [
+    { key: 'row_col', label: '行变量', type: 'column', defIndex: 0 }, { key: 'col_col', label: '列变量', type: 'column', defIndex: 1 }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, row_col: v.row_col, col_col: v.col_col }) },
+  { id: 'correlation', name: '相关分析', path: '/api/stats/correlation', fields: [
+    { key: 'x', label: 'X 字段', type: 'column', defIndex: 0 }, { key: 'y', label: 'Y 字段', type: 'column', defIndex: 1 },
+    { key: 'method', label: '相关系数', type: 'select', options: [['pearson', 'Pearson'], ['spearman', 'Spearman']] }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, x: v.x, y: v.y, method: v.method }) },
+  { id: 'regression', name: '线性回归', path: '/api/stats/regression', fields: [
+    { key: 'y', label: '因变量 Y', type: 'column', defIndex: 0 }, { key: 'xs', label: '自变量 X（可多选）', type: 'multi' }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, y: v.y, xs: v.xs }) },
+  { id: 'bootstrap', name: 'Bootstrap 置信区间', path: '/api/stats/bootstrap', fields: [
+    { key: 'column', label: '字段', type: 'column', defIndex: 0 },
+    { key: 'statistic', label: '统计量', type: 'select', options: [['mean', '均值'], ['median', '中位数'], ['std', '标准差']] },
+    { key: 'n_boot', label: 'Bootstrap 次数', type: 'number', def: 1000, min: 100, max: 10000 },
+    { key: 'confidence', label: '置信水平', type: 'number', def: 0.95, min: 0.5, max: 0.999, step: 0.01 }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, column: v.column, statistic: v.statistic, n_boot: v.n_boot, confidence: v.confidence }) },
+  { id: 'simulation', name: '蒙特卡洛模拟', path: '/api/stats/simulation', fields: [
+    { key: 'distribution', label: '分布', type: 'select', options: [['normal', '正态分布'], ['uniform', '均匀分布'], ['exponential', '指数分布'], ['lognormal', '对数正态']] },
+    { key: 'mu', label: '均值 μ', type: 'number', def: 0, dist: ['normal', 'lognormal'] },
+    { key: 'sigma', label: '标准差 σ', type: 'number', def: 1, min: 0.0001, dist: ['normal', 'lognormal'] },
+    { key: 'low', label: '下界 low', type: 'number', def: 0, dist: ['uniform'] },
+    { key: 'high', label: '上界 high', type: 'number', def: 1, dist: ['uniform'] },
+    { key: 'scale', label: '尺度 scale', type: 'number', def: 1, min: 0.0001, dist: ['exponential'] },
+    { key: 'n_sims', label: '模拟次数', type: 'number', def: 100000, min: 1000, max: 1000000 },
+    { key: 'seed', label: '随机种子', type: 'number', def: 42, min: 0 },
+    { key: 'threshold', label: '阈值（可留空）', type: 'number', def: null, optional: true, placeholder: '留空则不计算' }],
+    payload: (v) => {
+      const dist = v.distribution;
+      const params = dist === 'uniform' ? { low: v.low, high: v.high } : dist === 'exponential' ? { scale: v.scale } : { mu: v.mu, sigma: v.sigma };
+      return { distribution: dist, params, n_sims: v.n_sims, seed: v.seed, threshold: v.threshold };
+    } },
+  { id: 'power', name: '功效分析', path: '/api/stats/power', fields: [
+    { key: 'effect_size', label: '效应量', type: 'number', def: 0.5, step: 0.05 },
+    { key: 'alpha', label: '显著性水平 α', type: 'number', def: 0.05, min: 0.001, max: 0.5, step: 0.01 },
+    { key: 'power', label: '目标功效', type: 'number', def: 0.8, min: 0.1, max: 0.99, step: 0.05 }],
+    payload: (v) => ({ effect_size: v.effect_size, alpha: v.alpha, power: v.power, n_per_group: null }) }
+];
+const statsState = { detail: null, tables: [], table: '', method: 'describe', running: false, chart: null };
+
+function openStats() {
+  $('#statsModal').classList.add('open');
+  $('#stMethod').innerHTML = STATS_METHODS.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
+  $('#stMethod').value = statsState.method;
+  if (!state.current) {
+    $('#stSource').textContent = '未选择数据源'; $('#stTable').innerHTML = ''; $('#stParams').innerHTML = '';
+    $('#stRun').disabled = true; $('#stResult').innerHTML = '<div class="empty-result">请先在左侧选择或上传一个数据源</div>';
+    return;
+  }
+  $('#stSource').textContent = state.current.name || state.current.id;
+  $('#stTable').innerHTML = ''; $('#stParams').innerHTML = '';
+  loadStatsMeta();
+}
+
+function closeStats() { $('#statsModal').classList.remove('open'); disposeStatsChart(); }
+
+async function loadStatsMeta() {
+  if (!state.current) return;
+  disposeStatsChart();
+  const dsId = state.current.id, tableSelect = $('#stTable'), hint = $('#stHint');
+  $('#stSource').textContent = state.current.name || dsId;
+  tableSelect.innerHTML = '<option>读取中…</option>'; $('#stParams').innerHTML = ''; $('#stRun').disabled = true;
+  hint.textContent = ''; hint.classList.remove('warn');
+  $('#stResult').innerHTML = '<div class="eval-loading">正在读取数据源字段…</div>';
+  try {
+    const res = await apiFetch('/api/datasources/' + encodeURIComponent(dsId));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!state.current || state.current.id !== dsId) return;
+    statsState.detail = data; statsState.tables = Array.isArray(data.tables) ? data.tables : [];
+    if (!statsState.tables.length) throw new Error('数据源中没有可用的表');
+    statsState.table = statsState.tables[0].name;
+    tableSelect.innerHTML = statsState.tables.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}（${nf(t.rows)} 行）</option>`).join('');
+    tableSelect.value = statsState.table;
+    renderStatsParams();
+    $('#stResult').innerHTML = '<div class="empty-result">已读取字段，确认参数后点击「运行分析」</div>';
+    $('#stRun').disabled = false;
+  } catch (err) {
+    if (state.current && state.current.id !== dsId) return;
+    tableSelect.innerHTML = ''; $('#stParams').innerHTML = ''; $('#stRun').disabled = true;
+    $('#stResult').innerHTML = `<div class="eval-error">读取字段失败：${esc(err.message || '网络错误')}</div>`;
+  }
+}
+
+function statsColumns() {
+  const table = statsState.tables.find((t) => t.name === statsState.table);
+  return table && Array.isArray(table.columns) ? table.columns : [];
+}
+const statsColLabel = (c) => (c && c.type ? `${c.name} (${c.type})` : String((c && c.name) || ''));
+
+function renderStatsParams() {
+  const cfg = STATS_METHODS.find((m) => m.id === statsState.method) || STATS_METHODS[0];
+  const cols = statsColumns(), box = $('#stParams'), hint = $('#stHint');
+  hint.textContent = ''; hint.classList.remove('warn');
+  if (!cols.length) { box.innerHTML = '<div class="stats-hint warn">该表没有可用字段</div>'; return; }
+  box.innerHTML = cfg.fields.map((f) => {
+    const key = `data-key="${f.key}"`;
+    let control = '';
+    if (f.type === 'multi') {
+      control = `<div class="stats-checks" ${key}>${cols.map((c) => `<label class="stats-check"><input type="checkbox" value="${esc(c.name)}">${esc(statsColLabel(c))}</label>`).join('')}</div>`;
+    } else if (f.type === 'column') {
+      control = `<select ${key}>${cols.map((c) => `<option value="${esc(c.name)}">${esc(statsColLabel(c))}</option>`).join('')}</select>`;
+    } else if (f.type === 'select') {
+      control = `<select ${key}>${f.options.map(([value, text]) => `<option value="${esc(value)}">${esc(text)}</option>`).join('')}</select>`;
+    } else {
+      const value = (f.def === null || f.def === undefined) ? '' : f.def;
+      const extra = `${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step !== undefined ? ` step="${f.step}"` : ''}`;
+      control = `<input ${key} type="${f.type === 'number' ? 'number' : 'text'}" value="${esc(value)}"${extra} placeholder="${esc(f.placeholder || '请输入')}">`;
+    }
+    return `<div class="stats-field${f.type === 'multi' ? ' wide' : ''}"${f.dist ? ` data-dist="${f.dist.join(',')}"` : ''}><span class="stats-label">${esc(f.label)}</span>${control}</div>`;
+  }).join('');
+  cfg.fields.filter((f) => f.type === 'column').forEach((f) => {
+    const el = box.querySelector(`[data-key="${f.key}"]`); if (!el) return;
+    el.value = cols[Math.min(f.defIndex || 0, cols.length - 1)].name;
+  });
+  const dist = box.querySelector('[data-key="distribution"]');
+  if (dist) dist.addEventListener('change', syncSimFields);
+  syncSimFields();
+}
+
+function syncSimFields() {
+  const dist = $('#stParams [data-key="distribution"]'); if (!dist) return;
+  $$('#stParams .stats-field[data-dist]').forEach((field) => {
+    field.style.display = (field.dataset.dist || '').split(',').includes(dist.value) ? '' : 'none';
+  });
+}
+
+function statsHint(text) { const el = $('#stHint'); if (!el) return; el.textContent = text || ''; el.classList.toggle('warn', !!text); }
+function statsField(key) { return $('#stParams [data-key="' + key + '"]'); }
+
+function collectStatsValues(cfg) {
+  const values = {}, distEl = statsField('distribution'), activeDist = distEl ? distEl.value : '';
+  for (const f of cfg.fields) {
+    if (f.dist && activeDist && !f.dist.includes(activeDist)) continue;
+    const el = statsField(f.key);
+    if (f.type === 'multi') {
+      const picked = el ? $$('input:checked', el).map((node) => node.value) : [];
+      if (!picked.length) return statsHint('请选择至少一个' + f.label);
+      values[f.key] = picked;
+    } else if (f.type === 'column' || f.type === 'select') {
+      if (!el || !el.value) return statsHint('请选择' + f.label);
+      values[f.key] = el.value;
+    } else {
+      const raw = el ? String(el.value).trim() : '';
+      if (f.type === 'text') {
+        if (!raw) return statsHint('请填写' + f.label);
+        values[f.key] = raw;
+      } else if (!raw) {
+        if (!f.optional) return statsHint('请填写' + f.label);
+        values[f.key] = null;
+      } else {
+        const num = Number(raw);
+        if (!Number.isFinite(num)) return statsHint(f.label + ' 需要是数字');
+        values[f.key] = num;
+      }
+    }
+  }
+  return values;
+}
+
+async function runStats() {
+  const cfg = STATS_METHODS.find((m) => m.id === statsState.method);
+  if (!cfg || statsState.running) return;
+  if (!state.current || !statsState.table) { statsHint('请先选择数据源与表'); return; }
+  const values = collectStatsValues(cfg); if (!values) return;
+  const payload = cfg.payload(values, state.current.id, statsState.table);
+  const btn = $('#stRun');
+  statsState.running = true; btn.disabled = true; btn.textContent = '计算中…'; statsHint('');
+  $('#stResult').innerHTML = '<div class="eval-loading">计算中…</div>';
+  try {
+    const data = await postJson(cfg.path, payload);
+    if (!data || typeof data !== 'object' || !data.kind) throw new Error('返回结果格式不正确');
+    renderStatsResult(data);
+  } catch (err) {
+    $('#stResult').innerHTML = `<div class="eval-error">计算失败：${esc(err.message || '网络错误')}</div>`;
+  } finally {
+    statsState.running = false; btn.disabled = false; btn.textContent = '运行分析';
+  }
+}
+
+function fmtNum(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v !== 'number' || !Number.isFinite(v)) return String(v);
+  if (Number.isInteger(v)) return nf(v);
+  const abs = Math.abs(v);
+  if (abs < 0.0001) return v.toExponential(2);
+  return v.toLocaleString('zh-CN', { maximumFractionDigits: abs < 1 ? 4 : 2 });
+}
+function fmtP(v) {
+  if (v === null || v === undefined) return '—';
+  const num = Number(v);
+  if (!Number.isFinite(num)) return String(v);
+  return num < 0.0001 ? '< 0.0001' : num.toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+}
+function statsTable(headers, rows) {
+  return `<div class="table-box"><div class="table-scroll"><table class="result-table"><thead><tr>${headers.map((x) => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+}
+function statsMetricRows(data) {
+  return Object.keys(data).filter((key) => {
+    if (STATS_EXCLUDE.has(key)) return false;
+    if (key === 'ci') return Array.isArray(data[key]);
+    const value = data[key];
+    return value === null || typeof value !== 'object';
+  }).map((key) => {
+    const value = data[key];
+    let text;
+    if (key === 'p_value') text = fmtP(value);
+    else if (key === 'ci' && Array.isArray(value)) text = '[' + value.map(fmtNum).join(', ') + ']';
+    else text = fmtNum(value);
+    return [STATS_LABEL[key] || key, text];
+  });
+}
+function statsDetailTables(data) {
+  let html = '';
+  if (Array.isArray(data.columns) && data.columns.length) {
+    const fields = ['n', 'missing', 'mean', 'std', 'min', 'q1', 'median', 'q3', 'max', 'skew', 'kurtosis', 'cv'];
+    const rows = data.columns.map((c) => [c.name].concat(fields.map((key) => fmtNum(c[key]))));
+    html += '<div class="eval-section-title">各字段描述统计</div>' + statsTable(['字段', 'n', '缺失', '均值', '标准差', '最小', 'Q1', '中位数', 'Q3', '最大', '偏度', '峰度', 'CV'], rows);
+  }
+  if (Array.isArray(data.groups) && data.groups.length) {
+    html += '<div class="eval-section-title">分组对比</div>' + statsTable(['组名', 'n', '均值', '标准差'], data.groups.map((g) => [g.name, fmtNum(g.n), fmtNum(g.mean), fmtNum(g.std)]));
+  }
+  if (Array.isArray(data.coefs) && data.coefs.length) {
+    html += '<div class="eval-section-title">回归系数</div>' + statsTable(['变量', '系数', '标准误', 'p 值', '95% CI'], data.coefs.map((c) => [c.name, fmtNum(c.coef), fmtNum(c.std_err), fmtP(c.p_value), '[' + fmtNum(c.ci_low) + ', ' + fmtNum(c.ci_high) + ']']));
+  }
+  if (data.table_2x2 && Array.isArray(data.table_2x2.values)) {
+    const t = data.table_2x2, cols = Array.isArray(t.columns) ? t.columns : [], idx = Array.isArray(t.index) ? t.index : [];
+    const rows = t.values.map((row, i) => [idx[i] === undefined ? '行' + (i + 1) : idx[i]].concat(row.map(fmtNum)));
+    html += '<div class="eval-section-title">列联表</div>' + statsTable([''].concat(cols), rows);
+  }
+  return html;
+}
+function buildStatsChartOption(spec) {
+  const base = { color: PALETTE, grid: { left: 10, right: 20, bottom: 10, top: 26, containLabel: true } };
+  const axis = { axisLabel: { fontSize: 11, color: '#7a8699' }, splitLine: { lineStyle: { color: '#eef2f7' } } };
+  const cat = { type: 'category', data: spec.categories || [], axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5e9f0' } }, axisLabel: { fontSize: 11, color: '#7a8699' } };
+  if (spec.type === 'scatter') {
+    return { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: { ...axis, type: 'value', name: spec.x_name || '' }, yAxis: { ...axis, type: 'value', name: spec.y_name || '' }, series: [{ type: 'scatter', symbolSize: 6, itemStyle: { opacity: .72 }, data: Array.isArray(spec.points) ? spec.points : [] }] };
+  }
+  if (spec.type === 'boxplot') {
+    return { ...base, tooltip: { trigger: 'item', confine: true }, xAxis: cat, yAxis: { ...axis, type: 'value' }, series: [{ type: 'boxplot', data: Array.isArray(spec.boxes) ? spec.boxes : [], itemStyle: { color: '#dbeafe', borderColor: '#2563eb' } }] };
+  }
+  if (spec.type === 'bar' || spec.type === 'histogram') {
+    const series = Array.isArray(spec.series) ? spec.series : [];
+    const option = { ...base, tooltip: { trigger: 'axis', confine: true }, xAxis: cat, yAxis: { ...axis, type: 'value' }, series: series.map((s) => ({ name: s.name || '数值', type: 'bar', barMaxWidth: spec.type === 'histogram' ? 28 : 26, itemStyle: { borderRadius: [4, 4, 0, 0] }, data: Array.isArray(s.data) ? s.data : [] })) };
+    if (series.length > 1) option.legend = { bottom: 0, textStyle: { fontSize: 11, color: '#7a8699' } };
+    return option;
+  }
+  return null;
+}
+function disposeStatsChart() { if (statsState.chart) { try { statsState.chart.dispose(); } catch (_) { /* 忽略 */ } statsState.chart = null; } }
+function renderStatsResult(data) {
+  disposeStatsChart();
+  const wrap = $('#stResult'), warnings = Array.isArray(data.warnings) ? data.warnings : [], spec = data.chart || null;
+  let html = '';
+  if (data.summary_cn) html += `<div class="stats-summary">${esc(data.summary_cn)}</div>`;
+  if (warnings.length) html += `<div class="stats-warn">${warnings.map((w) => `<div>⚠ ${esc(w)}</div>`).join('')}</div>`;
+  if (spec && typeof echarts !== 'undefined') html += `<div class="chart-card"><div class="chart-title">${esc(STATS_CHART_TITLE[spec.type] || '结果图表')}</div><div class="chart-box" id="stChart"></div></div>`;
+  else if (spec) html += '<div class="chart-fallback">图表库未加载，仅显示指标与表格</div>';
+  const metrics = statsMetricRows(data);
+  if (metrics.length) html += statsTable(['指标', '数值'], metrics);
+  html += statsDetailTables(data);
+  wrap.innerHTML = html;
+  if (!spec || typeof echarts === 'undefined') return;
+  requestAnimationFrame(() => {
+    const box = $('#stChart'); if (!box) return;
+    try {
+      const option = buildStatsChartOption(spec);
+      if (!option) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '不支持的图表类型，已降级为表格')); return; }
+      const chart = echarts.init(box); chart.setOption(option); statsState.chart = chart;
+    } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表渲染失败，已降级为表格')); }
+  });
+}
+/* ===== 10. 事件绑定与初始化 ===== */
 function bindEvents() {
   $('#uploadBtn').addEventListener('click', () => $('#fileInput').click());
   $('#dropzone').addEventListener('click', () => $('#fileInput').click());
@@ -733,7 +1021,14 @@ function bindEvents() {
   $('#evalBtn').addEventListener('click', openEval);
   $('#evalClose').addEventListener('click', closeEval);
   $('#evalModal').addEventListener('click', (event) => { if (event.target === $('#evalModal')) closeEval(); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeEval(); });
+  $('#statsBtn').addEventListener('click', openStats);
+  $('#statsClose').addEventListener('click', closeStats);
+  $('#statsModal').addEventListener('click', (event) => { if (event.target === $('#statsModal')) closeStats(); });
+  $('#stMethod').addEventListener('change', () => { statsState.method = $('#stMethod').value; renderStatsParams(); });
+  $('#stTable').addEventListener('change', () => { statsState.table = $('#stTable').value; renderStatsParams(); });
+  $('#stRun').addEventListener('click', runStats);
+  $('#tokenBtn').addEventListener('click', () => { writeToken(''); addSystem('已清除令牌'); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeEval(); closeStats(); } });
   const ta = $('#composer');
   ta.addEventListener('input', autoGrow);
   ta.addEventListener('keydown', (event) => {
@@ -756,7 +1051,7 @@ function bindEvents() {
 }
 
 async function init() {
-  bindEvents(); renderTrace(); await loadHealth();
+  bindEvents(); syncTokenBtn(); renderTrace(); await loadHealth();
   try { await loadSources(); }
   catch (err) { addSystem('加载数据源失败：' + (err.message || '网络错误'), 'error'); state.sources = []; resetHeader(); }
 }
