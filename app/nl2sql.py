@@ -456,6 +456,25 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
             "effective_question": question,
         }
 
+    # 只是应答（OK/好的）：礼貌确认并引导
+    if is_acknowledgement(q):
+        suggestions = _suggestions(ds)
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds_id, question, "", "clarify", 0,
+                         {"prompt": 0, "completion": 0}, 0.0,
+                         [{"stage": "clarify", "message": "用户应答，未执行分析", "duration_ms": 0}])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "clarify", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None,
+            "explanation": "收到。接下来想看哪方面的分析？" + ("比如：" + "；".join(suggestions) if suggestions else ""),
+            "suggestions": suggestions, "latency_ms": 0,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "应答：未执行 SQL"},
+            "steps": [{"stage": "clarify", "message": "用户应答", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 预测类问题：说明边界 + 给可做的事
     if is_forecast_question(q):
         trace_id = store.new_id("tr")
@@ -620,3 +639,11 @@ def is_forecast_question(question: str) -> bool:
 FORECAST_TIP = ("我不预测未来——只能说清楚历史数据长什么样。"
                 "可以做两类事：① 看历史趋势（按月/按天聚合）；"
                 "② 在「统计分析」里用线性回归做简单外推（会给拟合区间，不是预言）。")
+
+ACK_WORDS = {"ok", "okay", "好", "好的", "好滴", "收到", "可以", "行", "嗯", "没问题", "继续", "明白了"}
+
+
+def is_acknowledgement(question: str) -> bool:
+    """用户只是在确认/应答（如 OK），不需要跑分析。"""
+    q = question.strip().strip("!。.!~ ").lower()
+    return q in ACK_WORDS

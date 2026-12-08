@@ -107,3 +107,10 @@ def test_forecast_question_explains_boundary(ds):
     assert answer["status"] == "clarify"
     assert "不预测未来" in answer["explanation"]
     assert answer["suggestions"]
+
+
+def test_acknowledgement_is_polite(ds):
+    answer = run_pipeline(ds, "OK")
+    assert answer["status"] == "clarify"
+    assert "收到" in answer["explanation"]
+    assert answer["cost_usd"] == 0.0
