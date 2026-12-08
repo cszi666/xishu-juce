@@ -457,6 +457,30 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
             "effective_question": question,
         }
 
+    # 统计面板转过来的结果：让模型用通俗语言解释，不跑 SQL
+    if is_stats_explain(q):
+        summary = q[len(STATS_MARK):].strip()
+        try:
+            text = get_llm().explain_stats(summary).text.strip()
+        except Exception:  # noqa: BLE001
+            text = summary
+        if not text:
+            text = summary
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds_id, question, "", "explain", 0,
+                         {"prompt": 0, "completion": 0}, 0.0,
+                         [{"stage": "explain", "message": "解释统计结果", "duration_ms": 0}])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "explain", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None, "explanation": text,
+            "suggestions": _suggestions(ds), "latency_ms": 0,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "统计解释：未执行 SQL"},
+            "steps": [{"stage": "explain", "message": "统计结果解释", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 问坐标轴含义：用最近一次图表的结构解释
     if is_axis_question(q):
         spec = _LAST_CHART.get(ds_id)
@@ -691,3 +715,10 @@ AXIS_WORDS = ("横坐标", "纵坐标", "横轴", "纵轴", "坐标轴", "x 轴"
 def is_axis_question(question: str) -> bool:
     q = question.strip().lower()
     return any(w.lower() in q for w in AXIS_WORDS)
+
+STATS_MARK = "【统计分析】"
+
+
+def is_stats_explain(question: str) -> bool:
+    """统计面板"转入对话"的消息以固定前缀开头。"""
+    return question.strip().startswith(STATS_MARK)

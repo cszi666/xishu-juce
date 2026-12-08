@@ -768,6 +768,7 @@ function renderAiMessage(data) {
 function renderResult(msg) {
   const data = msg._data, spec = msg._chartSpec, wrap = msg._resultWrap;
   if (msg._chart) { try { msg._chart.dispose(); } catch (_) { /* 忽略 */ } msg._chart = null; }
+  if (data.status === 'explain') { wrap.innerHTML = ''; return; }
   if (!Number(data.row_count)) { wrap.innerHTML = '<div class="empty-result">没有查到数据</div>' + metricsBar(msg); return; }
   const echartsMissing = typeof echarts === 'undefined';
   const hasChart = spec && !echartsMissing;
@@ -1276,13 +1277,31 @@ function buildStatsChartOption(spec, data) {
   return null;
 }
 function disposeStatsChart() { if (statsState.chart) { try { statsState.chart.dispose(); } catch (_) { /* 忽略 */ } statsState.chart = null; } }
-function renderStatsResult(data) {
-  disposeStatsChart();
+function statsToChat() {
+  const data = statsState.detail;
+  if (!data) { addSystem('还没有统计分析结果，先运行一次分析', 'error'); return; }
+  const name = (STATS_METHODS.find((m) => m.id === statsState.method) || {}).name || '统计分析';
+  const parts = ['【统计分析】' + name];
+  if (data.summary_cn) parts.push(data.summary_cn);
+  const metrics = statsMetricRows(data).slice(0, 6).map(([k, v]) => k + '=' + v);
+  if (metrics.length) parts.push('关键指标：' + metrics.join('，'));
+  const text = parts.join('：');
+  const box = $('#composer');
+  if (!box) return;
+  box.value = text;
+  box.focus();
+  try { box.setSelectionRange(text.length, text.length); } catch (_) { /* 忽略 */ }
+  if (typeof autoGrow === 'function') autoGrow();
+  addSystem('已填入输入框，按回车让模型解释这次统计结果。');
+}
+
+function renderStatsResult(data) {  disposeStatsChart();
   const wrap = $('#stResult'), warnings = Array.isArray(data.warnings) ? data.warnings : [], spec = data.chart || null;
   let html = '';
   if (data.summary_cn) html += `<div class="stats-summary">${esc(data.summary_cn)}</div>`;
   if (warnings.length) html += `<div class="stats-warn">${warnings.map((w) => `<div>⚠ ${esc(w)}</div>`).join('')}</div>`;
   if (spec && typeof echarts !== 'undefined') html += '<div class="result-tools"><button class="mini-btn" data-act="stats-png" type="button">导出 PNG</button></div>';
+  html += '<div class="result-tools"><button class="mini-btn" data-act="stats-explain" type="button" title="把这次统计结果转成对话，让模型用通俗的话解释">转入对话解释</button></div>';
   if (spec && typeof echarts !== 'undefined') html += `<div class="chart-card"><div class="chart-title">${esc(spec.title || STATS_CHART_TITLE[spec.type] || '结果图表')}</div><div class="chart-box" id="stChart"></div></div>`;
   else if (spec) html += '<div class="chart-fallback">图表库未加载，仅显示指标与表格</div>';
   const metrics = statsMetricRows(data);
@@ -1487,7 +1506,10 @@ function bindEvents() {
   $('#stMethod').addEventListener('change', () => { statsState.method = $('#stMethod').value; renderStatsParams(); });
   $('#stTable').addEventListener('change', () => { statsState.table = $('#stTable').value; renderStatsParams(); });
   $('#stRun').addEventListener('click', runStats);
-  $('#stResult').addEventListener('click', (event) => { if (event.target.closest('[data-act="stats-png"]')) exportStatsPng(); });
+  $('#stResult').addEventListener('click', (event) => {
+    if (event.target.closest('[data-act="stats-png"]')) { exportStatsPng(); return; }
+    if (event.target.closest('[data-act="stats-explain"]')) { statsToChat(); return; }
+  });
   $('#adminBtn').addEventListener('click', openAdmin);
   $('#adminClose').addEventListener('click', closeAdmin);
   $('#adminRefresh').addEventListener('click', () => loadAdminTab());

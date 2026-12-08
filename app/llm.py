@@ -50,6 +50,10 @@ class BaseLLM:
         """把追问（"那总金额呢""都行"）改写成能独立回答的问句。"""
         raise NotImplementedError
 
+    def explain_stats(self, summary: str) -> LLMResult:
+        """用通俗中文解释一条统计分析结果。"""
+        raise NotImplementedError
+
 
 # ---------------------------------------------------------------- live
 def _catalog_text(catalog: list[dict]) -> str:
@@ -154,6 +158,13 @@ class OpenAICompatibleLLM(BaseLLM):
                   "只输出改写后的问句本身，不要解释、不要加引号。")
         ctx = "\n".join(f"上一轮问：{h.get('question', '')}" for h in history[-3:])
         return self._chat(system, f"{ctx}\n\n最新追问：{question}")
+
+    def explain_stats(self, summary: str) -> LLMResult:
+        system = ("你是统计顾问。用户刚做完一次统计分析，把结论交给你。"
+                  "请用 3–5 句通俗中文说明：这次检验在比什么、结果说明什么、"
+                  "效应量算大还是小、能不能下结论、还应注意什么（样本量/前提假设）。"
+                  "不要重复公式，不要编造 summary 里没有的数字。")
+        return self._chat(system, f"统计结果：{summary}")
 
     def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
         sample = json.dumps(rows[:10], ensure_ascii=False)
@@ -334,6 +345,12 @@ class MockLLM(BaseLLM):
                     f'ROUND(SUM(CAST("{num["name"]}" AS DOUBLE)), 2) AS "合计" '
                     f"FROM {qt} GROUP BY 1 ORDER BY 2 DESC LIMIT 30")
         return f"SELECT * FROM {qt} LIMIT 20"
+
+    # -- 统计结果解释（离线模式只做转述）-----------------------------------
+    def explain_stats(self, summary: str) -> LLMResult:
+        text = ("这是刚才那次统计分析的结果：" + summary
+                + "\n（离线模拟模式下只做转述；接真实模型后会补充「这个结论能说明什么、不能说明什么」。）")
+        return LLMResult(text=text, prompt_tokens=20, completion_tokens=len(text) // 2)
 
     # -- 追问改写（离线模式不猜，原样返回）---------------------------------
     def rewrite_question(self, history: list[dict], question: str) -> LLMResult:

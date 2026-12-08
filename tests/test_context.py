@@ -129,3 +129,14 @@ def test_axis_question_without_chart(ds):
     answer = run_pipeline(ds, "横轴是什么意思")
     assert answer["status"] == "clarify"
     assert "还没有生成过图表" in answer["explanation"]
+
+
+def test_stats_explain_branch(ds):
+    answer = run_pipeline(ds, "【统计分析】方差分析：p = 0.11，无显著差异")
+    assert answer["status"] == "explain"
+    assert answer["rows"] == []
+    assert "方差分析" in answer["explanation"]
+
+
+def test_stats_explain_needs_marker(ds):
+    assert run_pipeline(ds, "解释一下方差分析")["status"] != "explain"
