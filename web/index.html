@@ -982,7 +982,9 @@ function renderEvalReport(data, target) {
   (target || $('#evalBody')).innerHTML = `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
 }
 /* ===== 9. 统计分析面板 ===== */
-const STATS_EXCLUDE = new Set(['chart', 'summary_cn', 'warnings', 'kind', 'groups', 'columns', 'coefs', 'table_2x2']);
+const STATS_EXCLUDE = new Set(['chart', 'summary_cn', 'warnings', 'kind', 'groups', 'columns', 'coefs', 'table_2x2',
+  'id', 'datasource_id', 'name', 'filename', 'table', 'value_col', 'group_col', 'row_col', 'col_col', 'col_a', 'col_b',
+  'x', 'y', 'xs', 'method', 'statistic_name', 'effect_name', 'dataset']);
 const STATS_LABEL = { n: '样本量', table: '表', column: '字段', statistic: '统计量', p_value: 'p 值', df: '自由度', dof: '自由度', effect_size: '效应量', effect_name: '效应量名称', diff: '均值差', ci: '95% 置信区间', r: '相关系数', r2: 'R²', adj_r2: '调整 R²', estimate: '估计值', n_boot: 'Bootstrap 次数', mean: '均值', std: '标准差', p5: 'P5', p50: '中位数', p95: 'P95', prob_above: '超过阈值概率', required_n_per_group: '每组所需样本量', power: '功效', alpha: '显著性水平', n_per_group: '每组样本量' };
 const STATS_CHART_TITLE = { bar: '柱状图', histogram: '分布直方图', boxplot: '箱线图', scatter: '散点图', qq: 'QQ 图', band: '回归置信带' };
 const STATS_METHODS = [
@@ -1283,7 +1285,11 @@ function statsToChat() {
   const name = (STATS_METHODS.find((m) => m.id === statsState.method) || {}).name || '统计分析';
   const parts = ['【统计分析】' + name];
   if (data.summary_cn) parts.push(data.summary_cn);
-  const metrics = statsMetricRows(data).slice(0, 6).map(([k, v]) => k + '=' + v);
+  // 只保留真正的数值指标：id/名称这类元信息塞进提问里模型读不懂
+  const metrics = statsMetricRows(data)
+    .filter(([, v]) => /^[-+]?\d/.test(String(v).trim()) || /^\d+(\.\d+)?%$/.test(String(v).trim()))
+    .slice(0, 6)
+    .map(([k, v]) => k + '=' + v);
   if (metrics.length) parts.push('关键指标：' + metrics.join('，'));
   const text = parts.join('：');
   const box = $('#composer');

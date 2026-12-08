@@ -460,22 +460,28 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     # 统计面板转过来的结果：让模型用通俗语言解释，不跑 SQL
     if is_stats_explain(q):
         summary = q[len(STATS_MARK):].strip()
+        t0 = time.perf_counter()
+        result = None
         try:
-            text = get_llm().explain_stats(summary).text.strip()
+            result = get_llm().explain_stats(summary)
+            text = (result.text or "").strip()
         except Exception:  # noqa: BLE001
             text = summary
         if not text:
             text = summary
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        tok = {"prompt": getattr(result, "prompt_tokens", 0) or 0,
+               "completion": getattr(result, "completion_tokens", 0) or 0}
+        cost = estimate_cost(tok["prompt"], tok["completion"])
         trace_id = store.new_id("tr")
-        store.save_trace(trace_id, ds_id, question, "", "explain", 0,
-                         {"prompt": 0, "completion": 0}, 0.0,
-                         [{"stage": "explain", "message": "解释统计结果", "duration_ms": 0}])
+        store.save_trace(trace_id, ds_id, question, "", "explain", latency_ms, tok, cost,
+                         [{"stage": "explain", "message": "解释统计结果", "duration_ms": latency_ms}])
         return {
             "trace_id": trace_id, "datasource_id": ds_id, "question": question,
             "status": "explain", "sql": "", "columns": [], "rows": [], "row_count": 0,
             "truncated": False, "chart": None, "explanation": text,
-            "suggestions": _suggestions(ds), "latency_ms": 0,
-            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "suggestions": _suggestions(ds), "latency_ms": latency_ms,
+            "tokens": tok, "cost_usd": round(cost, 6), "attempts": 0,
             "verification": {"level": "ok", "findings": [], "summary_cn": "统计解释：未执行 SQL"},
             "steps": [{"stage": "explain", "message": "统计结果解释", "duration_ms": 0}],
             "effective_question": question,
