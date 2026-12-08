@@ -87,3 +87,16 @@ def test_write_request_is_refused_with_explanation(ds):
 
 def test_normal_question_not_treated_as_write(ds):
     assert run_pipeline(ds, "各区域的金额")["status"] not in {"unsupported"}
+
+
+def test_cross_dataset_is_explained(ds):
+    answer = run_pipeline(ds, "这个数据和t8_single_row.csv的区别")
+    assert answer["status"] == "unsupported"
+    assert "一次只能分析一个数据源" in answer["explanation"]
+
+
+def test_generic_chart_followup(ds):
+    run_pipeline(ds, "各区域的金额")
+    answer = run_pipeline(ds, "能用图来表示而非表吗？")
+    assert answer["status"] in {"ok", "suspect"}
+    assert (answer.get("chart") or {}).get("type")

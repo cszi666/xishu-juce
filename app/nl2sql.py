@@ -456,6 +456,23 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
             "effective_question": question,
         }
 
+    # 跨数据源对比：说明边界，给出可行做法
+    if is_cross_dataset(q):
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds_id, question, "", "unsupported", 0,
+                         {"prompt": 0, "completion": 0}, 0.0,
+                         [{"stage": "guard", "message": "跨数据源对比请求，超出单源分析范围", "duration_ms": 0}])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "unsupported", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None, "explanation": CROSS_TIP,
+            "suggestions": _suggestions(ds), "latency_ms": 0,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "单数据源分析：未执行 SQL"},
+            "steps": [{"stage": "guard", "message": "跨数据源对比", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 乱码/纯符号输入：直接说没看懂，别浪费一次模型调用
     if _is_gibberish(q):
         suggestions = _suggestions(ds)
@@ -490,6 +507,9 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     # "那用柱状图呢"这类：沿用上一轮的问题，只换图表类型
     chart_ask = next((w for w in ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图",
                                   "图像", "图表", "可视化", "画出来") if w in q), None)
+    if not chart_ask and any(k in q for k in ("图来表示", "图来展示", "图展示", "画个图",
+                                              "用图", "图表表示", "用图形")):
+        chart_ask = "合适的图表"
     refers_prev = any(k in q for k in ("原来表", "原来的表", "这张表", "该表", "上面的", "刚才", "上一张"))
     if history and chart_ask and (q.startswith(("那", "这", "把", "将", "改成", "换成", "用", "能否", "可以"))
                                   or len(q) <= 12 or refers_prev):
@@ -556,3 +576,15 @@ def is_write_request(question: str) -> bool:
     """用户想改数据：系统是只读分析，要明确告诉他不支持，而不是含糊地说答不了。"""
     q = question.strip()
     return any(p in q for p in WRITE_PATTERNS)
+
+def is_cross_dataset(question: str) -> bool:
+    """问“这个数据和另一个文件有什么区别”——一次只分析一个数据源。"""
+    q = question.strip()
+    if ".csv" in q.lower() or ".parquet" in q.lower():
+        return any(k in q for k in ("区别", "对比", "差异", "和", "与", "比"))
+    return any(k in q for k in ("另一个数据源", "其他数据源", "另一张表", "不同的数据源"))
+
+
+CROSS_TIP = ("我一次只能分析一个数据源，没法直接比较两个上传文件。"
+             "有两种做法：① 分别上传后在左侧切换，各自看结论；"
+             "② 把两张表合成一个 CSV（加一列「来源」标明出处）再上传，就能按来源分组对比。")
