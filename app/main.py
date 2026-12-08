@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -57,7 +58,30 @@ async def require_token(request: Request, call_next):
                 {"detail": "未授权：请在请求头带上 Authorization: Bearer <token>"},
                 status_code=401,
             )
+
+    # 单 IP 限流：防止误刷或被抓爬；只统计业务接口
+    limit = settings.rate_limit_per_min
+    if limit > 0 and path.startswith("/api/") and not public:
+        ip = request.client.host if request.client else "unknown"
+        if not _allow(ip, limit):
+            return JSONResponse(
+                {"detail": "请求过于频繁，请稍后再试"}, status_code=429,
+            )
     return await call_next(request)
+
+
+_RATE: dict[str, list[float]] = {}
+
+
+def _allow(ip: str, limit: int, window: float = 60.0) -> bool:
+    now = time.time()
+    hits = [t for t in _RATE.get(ip, []) if now - t < window]
+    if len(hits) >= limit:
+        _RATE[ip] = hits
+        return False
+    hits.append(now)
+    _RATE[ip] = hits
+    return True
 
 
 @app.get("/api/health")

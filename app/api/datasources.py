@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, UploadFile
 
 from app import store
+from app.config import get_settings
 from app.duck import QueryError, ingest, profile_db, resolve_db_path
 
 router = APIRouter(tags=["datasources"])
@@ -72,9 +73,17 @@ def delete_datasource(ds_id: str) -> dict:
     removed = []
     try:
         db_file = resolve_db_path(ds["db_path"])
+        token = db_file.stem
         if db_file.exists():
             db_file.unlink()
             removed.append(db_file.name)
+        # 原始上传文件与 DuckDB 同名（同一 token），一并清掉，避免磁盘只增不减
+        s = get_settings()
+        for suffix in (".csv", ".parquet"):
+            raw = s.upload_dir / f"{token}{suffix}"
+            if raw.exists():
+                raw.unlink()
+                removed.append(raw.name)
     except OSError:
         pass
 

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     api_token: str = ""
 
     # 登录账号（毕设演示用；上生产请换成密码哈希 + 会话令牌 + 过期）
+    # 单 IP 每分钟最多请求数（防止误刷/爬虫）；0 表示不限
+    rate_limit_per_min: int = 240
+
     admin_user: str = "admin"
     admin_password: str = "123"
 
