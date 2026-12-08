@@ -65,3 +65,16 @@ def test_trace_steps_endpoint():
 def test_trace_steps_missing():
     data = client.get("/api/admin/traces/tr_does_not_exist/steps").json()
     assert data["ok"] is False
+
+def test_concurrent_reads_are_safe():
+    """并发读不能把连接用坏（MySQL 下会报 Packet sequence number wrong）。"""
+    import concurrent.futures as cf
+    ds_id = _upload("concurrent.csv")
+    _ask(ds_id, "按区域统计金额")
+
+    def hit(_i):
+        return client.get("/api/admin/overview?limit=5").status_code
+
+    with cf.ThreadPoolExecutor(max_workers=8) as pool:
+        codes = list(pool.map(hit, range(8)))
+    assert codes.count(200) >= 6, codes

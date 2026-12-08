@@ -164,13 +164,16 @@ def _sql(sql: str) -> str:
 
 
 def _rows(sql: str, params: tuple | list = ()) -> list[dict]:
-    conn = _db()
-    if _backend == "mysql":
-        with conn.cursor() as cur:
-            cur.execute(_sql(sql), params)
-            return list(cur.fetchall())
-    cur = conn.execute(_sql(sql), params)
-    return [dict(r) for r in cur.fetchall()]
+    # 必须整段持锁：一条连接被多个线程并发使用会让 MySQL 协议错位
+    # （典型报错：Packet sequence number wrong - got 2 expected 1）
+    with _LOCK:
+        conn = _db()
+        if _backend == "mysql":
+            with conn.cursor() as cur:
+                cur.execute(_sql(sql), params)
+                return list(cur.fetchall())
+        cur = conn.execute(_sql(sql), params)
+        return [dict(r) for r in cur.fetchall()]
 
 
 def _one(sql: str, params: tuple | list = ()) -> dict | None:
@@ -179,13 +182,14 @@ def _one(sql: str, params: tuple | list = ()) -> dict | None:
 
 
 def _write(sql: str, params: tuple | list = ()) -> None:
-    conn = _db()
-    if _backend == "mysql":
-        with conn.cursor() as cur:
-            cur.execute(_sql(sql), params)
-        return
-    conn.execute(_sql(sql), params)
-    conn.commit()
+    with _LOCK:
+        conn = _db()
+        if _backend == "mysql":
+            with conn.cursor() as cur:
+                cur.execute(_sql(sql), params)
+            return
+        conn.execute(_sql(sql), params)
+        conn.commit()
 
 
 def new_id(prefix: str) -> str:
