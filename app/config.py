@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     llm_mode: str = "mock"  # mock | live
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_api_key: str = ""
-    llm_model: str = "deepseek-chat"
+    llm_model: str = "deepseek-flash"
     llm_temperature: float = 0.0
     llm_timeout_s: float = 45.0
     price_in_usd_per_mtok: float = 0.14

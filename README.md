@@ -67,8 +67,14 @@ python -m venv .venv
 SQLENS_LLM_MODE=live
 SQLENS_LLM_BASE_URL=https://api.deepseek.com/v1
 SQLENS_LLM_API_KEY=sk-xxxxxxxx
-SQLENS_LLM_MODEL=deepseek-chat
+SQLENS_LLM_MODEL=deepseek-flash
 ```
+
+> `deepseek-chat` / `deepseek-reasoner` 已于 2026-07 停用，当前主力型号是 `deepseek-flash`。
+> 完整获取步骤见 [docs/get-api-key.md](<docs/get-api-key.md>)。
+>
+> **写 `.env` 时注意 BOM**：PowerShell 5.1 的 `Set-Content -Encoding utf8` 会写入 BOM，
+> 导致第一行的键被忽略（`live` 会悄悄退回 `mock`）。让第一行是注释即可规避。
 
 任何 **OpenAI 兼容**的 `/chat/completions` 接口都可以：DeepSeek、通义千问兼容模式、
 本地 Ollama（`http://127.0.0.1:11434/v1`）、vLLM、OneAPI 等。换模型不改一行代码。

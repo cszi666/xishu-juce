@@ -10,9 +10,9 @@
 |---|---|---|---|---|
 | 零成本 | 本地 Ollama + Arctic-Text2SQL-R1-7B | 电费 | 断网答辩兜底 | CPU 上 6–8 tok/s，一条 SQL 等 20–40 秒；复杂 JOIN 与中文列名仍会错 |
 | **主力（推荐）** | 通义 `qwen-plus`/`qwen-flash` 或智谱 `glm-4-flash` | ≈ 10–30 元 | 日常开发与答辩主演示 | 低价档在多表 JOIN 上明显弱于旗舰 |
-| 效果优先 | DeepSeek `deepseek-chat`（闲时半价） | ≈ 15–30 元 | 论文里的“主模型” | 高峰时段限流，需要重试与退避 |
+| 效果优先 | DeepSeek `deepseek-flash`（闲时约半价） | ≈ 15–30 元 | 论文里的“主模型” | 高峰时段限流，需要重试与退避；`deepseek-chat` 已于 2026-07 停用 |
 
-**给本项目的默认选择**：先跑 `mock`（零依赖），拿到 key 后切 **DeepSeek**（国内直连、OpenAI 兼容、
+**给本项目的默认选择**：先跑 `mock`（零依赖），拿到 key 后切 **DeepSeek `deepseek-flash`**（国内直连、OpenAI 兼容、
 成本低、工具调用稳定），答辩前再用 Ollama 录一条离线演示作为兜底。这与“无 API 就用 DeepSeek 模型”的要求一致。
 
 ## 二、云 API 对比（节选，价格为输入/输出 每百万 token）
@@ -58,7 +58,7 @@
 SQLENS_LLM_MODE=live
 SQLENS_LLM_BASE_URL=https://api.deepseek.com/v1
 SQLENS_LLM_API_KEY=sk-xxxx
-SQLENS_LLM_MODEL=deepseek-chat
+SQLENS_LLM_MODEL=deepseek-flash
 ```
 
 ```powershell

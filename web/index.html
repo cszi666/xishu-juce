@@ -28,7 +28,7 @@ button{font:inherit;cursor:pointer}
 .app{display:flex;height:100vh;width:100%}
 .left{width:280px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 16px 14px;gap:14px;position:relative}
 .left.dragging::after{content:"松开以上传 CSV / Parquet";position:absolute;inset:8px;border:2px dashed var(--brand);border-radius:12px;background:rgba(37,99,235,.06);color:var(--brand);display:flex;align-items:center;justify-content:center;font-size:13px;pointer-events:none;z-index:5}
-.chat{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+.chat{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
 .right{width:380px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;transition:width .2s ease}
 .right.collapsed{width:44px}
 .right-main{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -128,6 +128,32 @@ button{font:inherit;cursor:pointer}
 .struct-table th{background:#f7f9fc;text-align:left;color:#64748b;font-weight:600;padding:6px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
 .struct-table td{padding:6px 9px;border-bottom:1px solid #f2f5fa;color:#475569;vertical-align:top}
 
+/* ===== 统计分析面板 ===== */
+.left-foot .btn+.btn{margin-top:8px}
+.token-btn{width:20px;height:20px;font-size:11px;padding:0;margin-left:auto;color:#cbd5e1;opacity:.9}
+.token-btn:hover{background:transparent;border-color:transparent;color:var(--brand)}
+.token-btn.has-token{color:var(--brand)}
+.stats-overlay{position:absolute;inset:0;background:rgba(15,23,42,.34);display:none;padding:14px;z-index:40}
+.stats-overlay.open{display:flex}
+.stats-card{flex:1;min-width:0;background:#fff;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden}
+.stats-body{flex:1;overflow:auto;padding:16px 18px 22px}
+.stats-form{border:1px solid var(--line);border-radius:10px;padding:14px;background:#fcfdff;margin-bottom:16px}
+.stats-controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.stats-params{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:12px}
+.stats-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.stats-field.wide{grid-column:1/-1}
+.stats-label{font-size:11.5px;color:var(--muted)}
+.stats-static{font-size:13px;color:#334155;font-weight:600;padding:8px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats-field select,.stats-field input{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;font-size:12.5px;background:#fff;color:var(--text);outline:none;min-width:0}
+.stats-field select:focus,.stats-field input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+.stats-checks{display:flex;flex-wrap:wrap;gap:5px 14px;max-height:112px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff;padding:8px 10px}
+.stats-check{display:flex;align-items:center;gap:5px;font-size:12.5px;color:#3f4a5c}
+.stats-run-row{display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap}
+.stats-hint{font-size:12px;color:var(--muted)}
+.stats-hint.warn{color:var(--red)}
+.stats-summary{border:1px solid #d9e6ff;border-left:4px solid var(--brand);background:var(--brand-weak);border-radius:9px;padding:12px 14px;font-size:13.5px;color:#1e3a8a;line-height:1.7;margin-bottom:14px}
+.stats-warn{border:1px solid #fde68a;background:#fffbeb;border-radius:9px;padding:9px 12px;margin-bottom:14px;font-size:12.5px;color:#92400e;line-height:1.7}
+
 /* ===== 评测报告模态框 ===== */
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:50;padding:32px}
 .modal.open{display:flex}
@@ -167,7 +193,7 @@ button{font:inherit;cursor:pointer}
   <aside class="left" id="left">
     <div>
       <div class="brand">析数俱测</div>
-      <div class="status" id="status" title="正在检查模型连接"><span class="dot off" id="statusDot"></span><span id="statusText">连接中…</span></div>
+      <div class="status" id="status" title="正在检查模型连接"><span class="dot off" id="statusDot"></span><span id="statusText">连接中…</span><button class="icon-btn token-btn" id="tokenBtn" type="button" title="未设置访问令牌（点击清除）">🔑</button></div>
     </div>
     <button class="btn primary wide" id="uploadBtn" type="button">上传数据</button>
     <div class="dropzone" id="dropzone">
@@ -176,7 +202,7 @@ button{font:inherit;cursor:pointer}
     </div>
     <div class="section-head">数据源 <span id="sourceCount">0</span></div>
     <div class="source-list" id="sourceList"></div>
-    <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button></div>
+    <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button><button class="btn ghost wide" id="statsBtn" type="button">统计分析</button></div>
     <input type="file" id="fileInput" accept=".csv,.parquet" hidden>
   </aside>
 
@@ -203,6 +229,24 @@ button{font:inherit;cursor:pointer}
         <button class="btn primary" id="sendBtn" type="button">发送</button>
       </div>
       <div class="composer-tip">Enter 发送 · Shift+Enter 换行</div>
+    </div>
+    <!-- ===== 统计分析面板（占满中栏） ===== -->
+    <div class="stats-overlay" id="statsModal" role="dialog" aria-modal="true" aria-labelledby="statsTitle">
+      <div class="stats-card">
+        <div class="modal-head"><h2 id="statsTitle">统计分析</h2><button class="icon-btn" id="statsClose" type="button" title="关闭">×</button></div>
+        <div class="stats-body">
+          <div class="stats-form">
+            <div class="stats-controls">
+              <div class="stats-field"><span class="stats-label">数据源</span><span class="stats-static" id="stSource">—</span></div>
+              <div class="stats-field"><span class="stats-label">表</span><select id="stTable"></select></div>
+              <div class="stats-field"><span class="stats-label">方法</span><select id="stMethod"></select></div>
+            </div>
+            <div class="stats-params" id="stParams"></div>
+            <div class="stats-run-row"><button class="btn primary" id="stRun" type="button">运行分析</button><span class="stats-hint" id="stHint"></span></div>
+          </div>
+          <div class="stats-result" id="stResult"><div class="empty-result">选择数据源与方法后点击「运行分析」</div></div>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -256,11 +300,38 @@ function fmtCell(value) {
 }
 /* ===== 1. 全局状态 ===== */
 const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0 };
+/* ===== 1.5 鉴权：统一请求封装 ===== */
+const TOKEN_KEY = 'sqlens_token';
+function readToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; } }
+function syncTokenBtn() {
+  const btn = $('#tokenBtn'); if (!btn) return;
+  const has = !!readToken(); btn.classList.toggle('has-token', has);
+  btn.title = has ? '已设置访问令牌，点击清除' : '未设置访问令牌（点击清除）';
+}
+function writeToken(token) { try { if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY); } catch (_) { /* 隐私模式等忽略 */ } syncTokenBtn(); }
+function askToken() {
+  const input = window.prompt('请输入访问令牌（服务器 SQLENS_API_TOKEN）');
+  const token = input === null ? '' : input.trim(); if (token) writeToken(token); return token;
+}
+// 所有 /api/* 请求统一走这里：自动带 Bearer 头；401 时询问令牌并重试一次
+async function apiFetch(path, options) {
+  const opts = options ? { ...options } : {};
+  const headers = new Headers(opts.headers || {});
+  const token = readToken(); if (token) headers.set('Authorization', 'Bearer ' + token);
+  opts.headers = headers;
+  let res = await fetch(path, opts);
+  if (res.status !== 401) return res;
+  const retry = askToken(); if (!retry) throw new Error('令牌无效');
+  headers.set('Authorization', 'Bearer ' + retry);
+  res = await fetch(path, opts);
+  if (res.status === 401) throw new Error('令牌无效');
+  return res;
+}
 /* ===== 2. 启动：健康检查 / 数据源 ===== */
 async function loadHealth() {
   const dot = $('#statusDot'), text = $('#statusText'), status = $('#status');
   try {
-    const res = await fetch('/api/health'); if (!res.ok) throw new Error('HTTP ' + res.status);
+    const res = await apiFetch('/api/health'); if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json(), mode = String(data.llm_mode || '').toLowerCase();
     if (mode === 'live') { dot.className = 'dot live'; text.textContent = '在线模型'; }
     else if (mode === 'mock') { dot.className = 'dot mock'; text.textContent = '离线模拟'; }
@@ -269,7 +340,7 @@ async function loadHealth() {
   } catch (err) { dot.className = 'dot off'; text.textContent = '未连接'; status.title = '健康检查失败：' + (err.message || '网络错误'); }
 }
 async function loadSources(selectId) {
-  const res = await fetch('/api/datasources'); if (!res.ok) throw new Error('HTTP ' + res.status);
+  const res = await apiFetch('/api/datasources'); if (!res.ok) throw new Error('HTTP ' + res.status);
   const data = await res.json(); state.sources = Array.isArray(data.items) ? data.items : [];
   if (selectId && state.sources.some((s) => s.id === selectId)) selectSource(selectId);
   else if (state.current && state.sources.some((s) => s.id === state.current.id)) selectSource(state.current.id);
@@ -281,6 +352,7 @@ function selectSource(id) {
   $('#currentDs').textContent = ds.name || ds.id;
   $('#currentDsMeta').textContent = `${(ds.tables || []).length} 张表 · ${nf(tableRows(ds))} 行`;
   $('#sqlHint').textContent = '当前 SQL · ' + (ds.name || ds.id);
+  if ($('#statsModal').classList.contains('open')) loadStatsMeta();
 }
 function resetHeader() {
   state.current = null; renderSources();
@@ -308,7 +380,7 @@ async function uploadFile(file) {
   setUploading(true);
   try {
     const form = new FormData(); form.append('file', file);
-    const res = await fetch('/api/datasources', { method: 'POST', body: form });
+    const res = await apiFetch('/api/datasources', { method: 'POST', body: form });
     let data = null; try { data = await res.json(); } catch (_) { /* 忽略非 JSON */ }
     if (!res.ok) throw new Error((data && (data.detail || data.error)) || ('上传失败（HTTP ' + res.status + '）'));
     if (!data || !data.id) throw new Error('服务返回的数据源格式不正确');
@@ -370,7 +442,7 @@ async function sendQuestion(raw) {
   $('#composer').value = ''; autoGrow(); resetTrace(); setSql('');
   state.streamDone = false; state.lastStageAt = performance.now(); state.pinned = true;
   try {
-    const res = await fetch('/api/chat', {
+    const res = await apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ datasource_id: state.current.id, question, conversation_id: state.conversationId })
@@ -522,7 +594,7 @@ async function copyText(text, btn) {
 }
 /* ===== 7. 重跑 SQL ===== */
 async function postJson(url, payload) {
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
   if (!res.ok) throw new Error((data && data.detail) || ('请求失败（HTTP ' + res.status + '）'));
   return data;
@@ -563,7 +635,7 @@ function evalFail(text) { addSystem(text, 'error'); $('#evalBody').innerHTML = `
 async function loadLatestReport() {
   const body = $('#evalBody');
   try {
-    const res = await fetch('/api/eval/reports/latest');
+    const res = await apiFetch('/api/eval/reports/latest');
     if (res.status === 404) { renderEvalEmpty(); return; }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
@@ -603,7 +675,7 @@ function pollEval(runId) {
     if (state.evalPolls >= EVAL_MAX_POLLS) { renderEvalTimeout(); return; }
     state.evalPolls += 1; renderEvalRunning(state.evalPolls);
     try {
-      const res = await fetch('/api/eval/reports/' + encodeURIComponent(runId));
+      const res = await apiFetch('/api/eval/reports/' + encodeURIComponent(runId));
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (data.status === 'done') { renderEvalReport(data); return; }
