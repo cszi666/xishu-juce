@@ -159,6 +159,10 @@ sqlens/
 | POST | `/api/eval/run` | 发起一次评测（后台线程） |
 | GET | `/api/eval/reports/{id}` | 轮询评测报告 |
 | GET | `/api/eval/reports/latest` | 最近一次完成的评测 |
+| POST | `/api/stats/*` | 统计与模拟，共 9 个方法，见 §13 |
+
+> 鉴权：在 `.env` 里设置 `SQLENS_API_TOKEN` 后，除 `/api/health` 外所有接口都要带
+> `Authorization: Bearer <token>`；留空则不校验（仅限本地）。前端会提示输入一次并记住。
 
 ---
 
@@ -200,6 +204,16 @@ location /api/chat {
 ```
 
 拿到公网地址后，答辩现场只需要一个浏览器。
+
+### 上云前必须确认的五件事
+
+| # | 检查项 | 不做的后果 |
+|---|---|---|
+| 1 | `.env` 设置 `SQLENS_API_TOKEN`（长随机串） | 接口裸奔，任何人可上传/查询 |
+| 2 | 数据目录用相对路径（本仓库已改） | 换机器后所有数据源打不开 |
+| 3 | `--workers 1`（DuckDB 单进程写） | 多 worker 争抢同一个库文件，随机报错 |
+| 4 | Nginx 对 `/api/chat` 关缓冲 | SSE 卡住，页面半天不出字 |
+| 5 | 定期清理 `data/uploads/` | 磁盘被上传文件塞满 |
 
 ---
 
@@ -254,3 +268,49 @@ git push -u origin main        # 首次推送需要先在 GitHub 建好空仓库
 - 语义层（指标口径）尚未实现，同名指标可能口径不一致；
 - 评测集只有 18 条，统计意义有限，后续扩到 100+ 并做人工复核；
 - 无鉴权、无并发限流，公网部署前必须加反向代理与访问控制。
+## 13. 统计分析模块
+
+除了"用中文问数"，系统还能对数据做**统计检验与模拟**，并且每个结论都附带不确定性
+（p 值、置信区间、效应量）——这是"分析"与"看个大概"的分界线。
+
+| 方法 | 接口 | 用途 | 输出要点 |
+|---|---|---|---|
+| 描述统计 | `POST /api/stats/describe` | 均值/中位数/标准差/偏度/分位数 | 每列一行指标 |
+| t 检验 | `POST /api/stats/ttest` | 两组均值差异（Welch） | t、p、Cohen's d、差值 95% CI |
+| 方差分析 | `POST /api/stats/anova` | 多组均值差异 | F、p、η² |
+| 卡方检验 | `POST /api/stats/chi2` | 两个分类变量的关联 | χ²、df、Cramér's V、列联表 |
+| 相关分析 | `POST /api/stats/correlation` | 皮尔逊 / 斯皮尔曼 | r、p、n、散点图 |
+| 线性回归 | `POST /api/stats/regression` | 一元/多元 OLS | 系数、标准误、p、95% CI、R² |
+| Bootstrap | `POST /api/stats/bootstrap` | 均值/中位数/标准差的重抽样区间 | 估计值 + 置信区间 + 分布图 |
+| 蒙特卡洛 | `POST /api/stats/simulation` | 按分布模拟 N 次 | 均值、5%–95% 区间、超阈值概率 |
+| 功效分析 | `POST /api/stats/power` | 最小样本量 / 实际功效 | 每组所需 n 或达到的功效 |
+
+**统一返回结构**（前端可直接渲染，不需要为每个接口写一套逻辑）：
+
+```json
+{
+  "kind": "ttest",
+  "statistic": 2.31, "p_value": 0.0412, "effect_size": 0.62,
+  "summary_cn": "「华东」均值 120.5（n=3），「华北」均值 50.0（n=2）；p = 0.0412，……",
+  "chart": {"type": "boxplot", "categories": ["华东", "华北"], "boxes": [[...]]},
+  "warnings": ["样本量偏小（n=5），结论不稳定，建议补充数据。"]
+}
+```
+
+`chart.type` 有四种：`bar` / `histogram` / `scatter` / `boxplot`；为 `null` 时只出表格。
+
+**示例**：
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/stats/ttest \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SQLENS_API_TOKEN" \
+  -d '{"datasource_id":"ds_x","table":"sales","value_col":"金额","group_col":"区域","group_a":"华东","group_b":"华南"}'
+```
+
+**正确性怎么保证**：`tests/test_stats.py` 把 t 检验、方差分析、相关系数、回归、Bootstrap、
+功效分析的结果逐项与 `scipy` / `statsmodels` 对拍，并校验"未知字段必须报错"。
+写论文时可以直接引用这条测试作为"结果可信"的证据。
+
+**解释口径**：所有 `summary_cn` 都遵守两条纪律——显著不等于重要（必须同时给效应量），
+相关不等于因果（结论里不会出现"导致""因为"）。

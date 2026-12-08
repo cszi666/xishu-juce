@@ -63,6 +63,22 @@ def _quote_literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def resolve_db_path(path: str | Path) -> Path:
+    """把数据源里记录的路径解析成真实文件路径。
+
+    数据库里优先存**相对路径**（如 `datasources/ab12.duckdb`），这样换机器、
+    上云挂载数据卷都不会失效；老数据里是绝对路径，存在就直接用，
+    不存在则按文件名回退到当前 data 目录，避免迁移后整个列表打不开。
+    """
+    p = Path(path)
+    s = get_settings()
+    if not p.is_absolute():
+        return s.data_dir / p
+    if p.exists():
+        return p
+    return s.ds_dir / p.name
+
+
 def _connect(db_path: str | Path, read_only: bool = False) -> duckdb.DuckDBPyConnection:
     s = get_settings()
     conn = duckdb.connect(str(db_path), read_only=read_only)
@@ -126,13 +142,14 @@ def ingest(filename: str, data: bytes) -> tuple[str, dict]:
         profile = profile_db(db_path, conn)
     finally:
         conn.close()
-    return str(db_path), {"tables": profile, "table_name": table, "file": filename}
+    relative = db_path.relative_to(s.data_dir).as_posix() if db_path.is_relative_to(s.data_dir) else str(db_path)
+    return relative, {"tables": profile, "table_name": table, "file": filename}
 
 
 def profile_db(db_path: str | Path, conn: duckdb.DuckDBPyConnection | None = None) -> list[dict]:
     own = conn is None
     if own:
-        conn = _connect(db_path, read_only=True)
+        conn = _connect(resolve_db_path(db_path), read_only=True)
     s = get_settings()
     try:
         names = [r[0] for r in conn.execute(
@@ -179,6 +196,7 @@ def profile_db(db_path: str | Path, conn: duckdb.DuckDBPyConnection | None = Non
 # ---------------------------------------------------------------- execute
 def execute(db_path: str | Path, sql: str, max_rows: int | None = None) -> dict:
     """执行一条已通过护栏的 SQL，返回列名、行、耗时。"""
+    db_path = resolve_db_path(db_path)
     s = get_settings()
     limit = (max_rows or s.max_rows) + 1  # 多取一行用来判断是否被截断
     wrapped = f'SELECT * FROM ({sql}) AS _sqlens_sub LIMIT {limit}'
@@ -230,7 +248,7 @@ def execute(db_path: str | Path, sql: str, max_rows: int | None = None) -> dict:
 
 def sample_rows(db_path: str | Path, table: str, limit: int = 3) -> list[list[Any]]:
     try:
-        conn = _connect(db_path, read_only=True)
+        conn = _connect(resolve_db_path(db_path), read_only=True)
         rows = conn.execute(f'SELECT * FROM "{table}" LIMIT {limit}').fetchall()
         conn.close()
         return [[to_jsonable(v) for v in r] for r in rows]

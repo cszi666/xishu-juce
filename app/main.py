@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import store
-from app.api import chat, datasources, evals_api, sql, traces
+from app.api import chat, datasources, evals_api, sql, stats as stats_api, traces
 from app.config import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s | %(message)s")
@@ -39,8 +39,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (datasources, chat, sql, traces, evals_api):
+for module in (datasources, chat, sql, traces, evals_api, stats_api):
     app.include_router(module.router, prefix="/api")
+
+
+@app.middleware("http")
+async def require_token(request: Request, call_next):
+    """留空 SQLENS_API_TOKEN 时不校验（仅限本地）；上公网必须设置。"""
+    token = settings.api_token.strip()
+    path = request.url.path
+    if token and path.startswith("/api/") and path != "/api/health":
+        auth = request.headers.get("authorization", "")
+        if auth != f"Bearer {token}":
+            return JSONResponse(
+                {"detail": "未授权：请在请求头带上 Authorization: Bearer <token>"},
+                status_code=401,
+            )
+    return await call_next(request)
 
 
 @app.get("/api/health")
@@ -50,6 +65,7 @@ def health() -> dict:
         "llm_mode": "live" if (settings.llm_mode == "live" and settings.llm_api_key) else "mock",
         "model": settings.llm_model if settings.llm_mode == "live" else "mock-rule-engine",
         "meta_backend": store.backend_name(),
+        "auth": bool(settings.api_token.strip()),
         "max_rows": settings.max_rows,
         "max_repair_attempts": settings.max_repair_attempts,
         "stats": store.stats(),

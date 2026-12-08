@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # 元数据库：留空用 SQLite；填 mysql://user:pass@127.0.0.1:3306/sqlens 则用本机 MySQL
     meta_dsn: str = ""
 
+    # 接口鉴权：留空则不校验（仅限本地开发）；上公网必须设置
+    api_token: str = ""
+
     # LLM：mock 不需要任何密钥，适合离线开发与答辩兜底
     llm_mode: str = "mock"  # mock | live
     llm_base_url: str = "https://api.deepseek.com/v1"
