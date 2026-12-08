@@ -35,6 +35,40 @@ def is_overview_question(question: str) -> bool:
     return len(q) <= 18 and any(p in q for p in short_meta)
 
 
+VAGUE_PATTERNS = ("做个数据分析", "分析一下", "分析数据", "看看数据", "帮我分析",
+                  "有什么发现", "看看", "分析下", "随便看看")
+
+
+def is_vague_question(question: str) -> bool:
+    """问题太笼统时先追问，而不是硬生成一条 SQL。"""
+    q = question.strip()
+    return len(q) <= 14 and any(p in q for p in VAGUE_PATTERNS)
+
+
+def _suggestions(ds: dict) -> list[str]:
+    """根据当前表结构给出 3 个可点的候选问题。"""
+    tables = ds["profile"].get("tables", [])
+    if not tables:
+        return []
+    cols = tables[0].get("columns", [])
+    numeric = [c["name"] for c in cols if any(h in c["type"].upper()
+                                              for h in ("INT", "DOUBLE", "DECIMAL", "REAL", "NUMERIC"))]
+    dates = [c["name"] for c in cols if any(h in c["type"].upper() for h in ("DATE", "TIME"))]
+    cats = [c for c in cols if c["name"] not in numeric and c["name"] not in dates
+            and (c.get("distinct") or 99) <= 50]
+
+    out = [f"一共有多少行数据（表 {tables[0]['name']}）？"]
+    if cats and numeric:
+        out.append(f"按「{cats[0]['name']}」统计「{numeric[0]}」的合计")
+    elif cats:
+        out.append(f"按「{cats[0]['name']}」统计行数")
+    if dates and numeric:
+        out.append(f"「{dates[0]}」按月看「{numeric[0]}」的趋势")
+    elif numeric:
+        out.append(f"「{numeric[0]}」的平均值是多少")
+    return out[:3]
+
+
 def _dataset_summary(ds: dict, max_cols: int = 12) -> str:
     lines = []
     for table in ds["profile"].get("tables", []):
@@ -153,6 +187,37 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
             "steps": steps,
         }
 
+    # --- 模糊问题：先追问，不硬生成 SQL ---
+    if is_vague_question(question):
+        record("clarify", "问题过于笼统，先追问")
+        suggestions = _suggestions(ds)
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds["id"], question, "", "clarify",
+                         latency_ms, tokens, 0.0, steps)
+        hint = "；".join(suggestions) if suggestions else "可以先问「一共有多少行数据」"
+        return {
+            "trace_id": trace_id,
+            "datasource_id": ds["id"],
+            "question": question,
+            "status": "clarify",
+            "sql": "",
+            "columns": [],
+            "rows": [],
+            "row_count": 0,
+            "truncated": False,
+            "chart": None,
+            "explanation": f"这个问题有点笼统，我不确定你想看哪方面的分析。可以试试：{hint}",
+            "suggestions": suggestions,
+            "latency_ms": latency_ms,
+            "tokens": tokens,
+            "cost_usd": 0.0,
+            "attempts": 0,
+            "verification": {"level": "ok", "findings": [],
+                             "summary_cn": "澄清模式：未执行 SQL"},
+            "steps": steps,
+        }
+
     # --- 2..N 生成 + 校验 + 执行，失败则带着错误重试 --------------------
     sql: str | None = None
     result: dict | None = None
@@ -172,8 +237,42 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
         tokens["prompt"] += generated.prompt_tokens
         tokens["completion"] += generated.completion_tokens
 
-        # 模型主动声明“这个问题用现有字段答不了”——如实拒绝，不进入重试
+        # 模型主动声明"这个问题用现有字段答不了"——如实拒绝，不进入重试
         raw = generated.text.strip()
+
+        # 模型认为问题太笼统 → 转澄清，不硬答
+        if raw.upper().startswith("__CLARIFY__"):
+            ask = raw.split(":", 1)[1].strip() if ":" in raw else ""
+            suggestions = _suggestions(ds)
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            record("clarify", "模型判断问题过于笼统，转为追问")
+            trace_id = store.new_id("tr")
+            store.save_trace(trace_id, ds["id"], question, "", "clarify",
+                             latency_ms, tokens,
+                             estimate_cost(tokens["prompt"], tokens["completion"]), steps)
+            hint = "；".join(suggestions) if suggestions else "请补充想看的口径或维度"
+            return {
+                "trace_id": trace_id,
+                "datasource_id": ds["id"],
+                "question": question,
+                "status": "clarify",
+                "sql": "",
+                "columns": [],
+                "rows": [],
+                "row_count": 0,
+                "truncated": False,
+                "chart": None,
+                "explanation": (f"{ask or '你想看哪方面的分析？'} 可以试试：{hint}"),
+                "suggestions": suggestions,
+                "latency_ms": latency_ms,
+                "tokens": tokens,
+                "cost_usd": round(estimate_cost(tokens["prompt"], tokens["completion"]), 6),
+                "attempts": attempt,
+                "verification": {"level": "ok", "findings": [],
+                                 "summary_cn": "澄清模式：未执行 SQL"},
+                "steps": steps,
+            }
+
         if raw.upper().startswith("__UNSUPPORTED__"):
             missing = raw.split(":", 1)[1].strip() if ":" in raw else ""
             latency_ms = int((time.perf_counter() - started) * 1000)

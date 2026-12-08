@@ -74,7 +74,11 @@ SYSTEM_PROMPT = """你是一个严谨的数据分析助手，把中文问题翻�
 6. 需要计算比率时用 CAST(... AS DOUBLE) 避免整数除法。
 7. 注释一律不写。
 8. 如果问题所问的维度或指标在给定字段里根本不存在，只输出一行 __UNSUPPORTED__，
-   绝对不要改用别的字段硬凑答案。"""
+   绝对不要改用别的字段硬凑答案。
+9. 用户说"近 30 天 / 最近一周 / 本月 / 上个月"这类相对时间时，用
+   `>= current_date - INTERVAL 30 DAY` 之类的写法，不要编造具体日期。
+10. 如果问题过于笼统（例如"做个数据分析""分析一下"），只输出一行
+    __CLARIFY__:你想看哪方面的分析？（例如：总量、分组对比、时间趋势）"""
 
 FEW_SHOT = """示例：
 表 orders（约 1200 行）
@@ -123,7 +127,10 @@ class OpenAICompatibleLLM(BaseLLM):
 
     def generate_sql(self, question: str, catalog: list[dict], error_note: str | None = None,
                      previous_sql: str | None = None) -> LLMResult:
-        parts = [_catalog_text(catalog), "", FEW_SHOT, "", f"问题：{question}"]
+        from datetime import date
+
+        parts = [f"今天是 {date.today().isoformat()}。",
+                 _catalog_text(catalog), "", FEW_SHOT, "", f"问题：{question}"]
         if previous_sql:
             parts += ["", "上一次生成的 SQL 执行失败：", previous_sql,
                       f"错误信息：{error_note or '未知错误'}", "请修正后重新生成，只输出 SQL。"]
@@ -273,6 +280,14 @@ class MockLLM(BaseLLM):
             return f"ROUND(SUM({col}), 2)"
 
         alias = "记录数" if agg() == "COUNT(*)" else "合计"
+
+        # 相对时间：近 N 天 / 最近 N 天
+        m_rel = re.search(r"(?:近|最近|过去)\s*(\d+)\s*天", q)
+        if m_rel and target_date:
+            n = int(m_rel.group(1))
+            return (f'SELECT CAST("{target_date["name"]}" AS DATE) AS "日期", {agg()} AS "{alias}" '
+                    f'FROM {qt} WHERE CAST("{target_date["name"]}" AS DATE) >= current_date - INTERVAL {n} DAY '
+                    f"GROUP BY 1 ORDER BY 1")
 
         # 趋势
         if any(k in q for k in ("趋势", "变化", "走势", "每月", "按月")) and target_date:
