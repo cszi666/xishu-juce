@@ -861,6 +861,13 @@ function loadChinaMap() {
   if (!chinaMapPromise) chinaMapPromise = fetch('/static/vendor/china.json').then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); }).then((geo) => { echarts.registerMap('china', geo); return geo; }).catch((err) => { chinaMapPromise = null; throw err; });
   return chinaMapPromise;
 }
+const CITY_TO_PROV = { 北京: '北京', 上海: '上海', 天津: '天津', 重庆: '重庆',
+  广州: '广东', 深圳: '广东', 东莞: '广东', 佛山: '广东', 珠海: '广东', 杭州: '浙江', 宁波: '浙江', 温州: '浙江',
+  南京: '江苏', 苏州: '江苏', 无锡: '江苏', 常州: '江苏', 南通: '江苏', 成都: '四川', 武汉: '湖北', 西安: '陕西',
+  长沙: '湖南', 郑州: '河南', 济南: '山东', 青岛: '山东', 烟台: '山东', 合肥: '安徽', 福州: '福建', 厦门: '福建',
+  泉州: '福建', 南昌: '江西', 石家庄: '河北', 唐山: '河北', 太原: '山西', 沈阳: '辽宁', 大连: '辽宁',
+  长春: '吉林', 哈尔滨: '黑龙江', 昆明: '云南', 贵阳: '贵州', 南宁: '广西', 桂林: '广西', 海口: '海南',
+  三亚: '海南', 兰州: '甘肃', 西宁: '青海', 银川: '宁夏', 乌鲁木齐: '新疆', 拉萨: '西藏', 呼和浩特: '内蒙古' };
 function normalizeProvince(name) {
   const n = String(name == null ? '' : name).trim(), map = { 北京: '北京市', 天津: '天津市', 上海: '上海市', 重庆: '重庆市', 内蒙古: '内蒙古自治区', 广西: '广西壮族自治区', 西藏: '西藏自治区', 宁夏: '宁夏回族自治区', 新疆: '新疆维吾尔自治区', 香港: '香港特别行政区', 澳门: '澳门特别行政区', 台湾: '台湾省' };
   if (!n) return n;
@@ -869,7 +876,17 @@ function normalizeProvince(name) {
 function buildMapOption(spec, columns, rows) {
   const xi = columns.indexOf(spec.x), yi = columns.indexOf((spec.y || [])[0]);
   if (xi < 0 || yi < 0) return null;
-  const data = rows.map((row) => { const name = normalizeProvince(row && row[xi]); const raw = row ? row[yi] : null; return { name, value: raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw) }; }).filter((d) => d.name);
+  const agg = new Map();
+  rows.forEach((row) => {
+    const name = normalizeProvince(row && row[xi]); if (!name) return;
+    const raw = row ? row[yi] : null;
+    const val = raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw);
+    if (!agg.has(name)) { agg.set(name, val); return; }
+    const prev = agg.get(name);
+    if (prev === null) { agg.set(name, val); return; }
+    if (val !== null) agg.set(name, prev + val);   // 同一省份的多个城市求和
+  });
+  const data = Array.from(agg, ([name, value]) => ({ name, value })).filter((d) => d.name);
   const nums = data.map((d) => d.value).filter((v) => Number.isFinite(v));
   let min = nums.length ? Math.min(...nums) : 0, max = nums.length ? Math.max(...nums) : 1;
   if (max === min) max = min + 1;

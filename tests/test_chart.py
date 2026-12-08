@@ -57,3 +57,28 @@ def test_province_detection():
     from app.chart import looks_like_provinces
     assert looks_like_provinces(["上海", "广东", "内蒙古"])
     assert not looks_like_provinces(["华东", "华南", "华北"])
+
+
+def test_city_column_recommends_map():
+    spec = recommend(["城市", "金额"], [["广州", 100.0], ["深圳", 200.0], ["上海", 50.0]], "各城市金额")
+    assert spec["type"] == "map"
+
+
+def test_city_to_province_mapping():
+    from app.chart import city_to_province
+    assert city_to_province("广州") == "广东"
+    assert city_to_province("上海市") == "上海"
+    assert city_to_province("不存在的城市") is None
+
+
+def test_pipeline_city_question_returns_map():
+    from app import store
+    from app.duck import ingest
+    from app.nl2sql import reset_context, run_pipeline
+
+    csv = "城市,金额\n广州,100\n深圳,200\n上海,50\n"
+    db, profile = ingest("map_city.csv", csv.encode("utf-8"))
+    ds = store.add_datasource("map_city.csv", "map_city.csv", db, profile)
+    reset_context()
+    answer = run_pipeline(ds, "各城市的金额")
+    assert (answer.get("chart") or {}).get("type") == "map", answer.get("chart")
