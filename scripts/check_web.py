@@ -26,13 +26,13 @@ Path(tmp).unlink(missing_ok=True)
 checks = {
     "apiFetch 定义": "function apiFetch" in code or "const apiFetch" in code,
     "统计面板容器": 'id="statsModal"' in html,
-    "九个方法常量": "STATS_METHODS" in code,
-    "boxplot 渲染": "boxplot" in code,
+    "九个方法常量": "STATS_METHODS" in code,    "boxplot 渲染": "boxplot" in code,
     "scatter 渲染": "scatter" in code,
     "直方图渲染": "histogram" in code,
     "401 处理": "401" in code,
     "令牌键": "sqlens_token" in code,
-    "ECharts CDN 唯一外链": html.count("https://cdn.jsdelivr.net") == 1,
+    "ECharts 使用本地文件": "/vendor/echarts.min.js" in html,
+    "无境外外链": "cdn.jsdelivr.net" not in html and "unpkg.com" not in html,
 }
 for name, ok in checks.items():
     print(('  [OK] ' if ok else '  [--] ') + name)

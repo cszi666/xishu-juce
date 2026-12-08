@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 
 from app import store
 from app.config import get_settings
-from app.duck import QueryError, ingest, profile_db, resolve_db_path
+from app.duck import QueryError, combine_datasources, ingest, profile_db, resolve_db_path
 
 router = APIRouter(tags=["datasources"])
 
@@ -89,3 +90,32 @@ def delete_datasource(ds_id: str) -> dict:
 
 
     return {"ok": True, "deleted": ds_id, "files_removed": removed}
+
+class CombineReq(BaseModel):
+    ids: list[str] = Field(min_length=2, max_length=6)
+    name: str | None = Field(default=None, max_length=60)
+
+
+@router.post("/datasources/combine")
+def combine(req: CombineReq) -> dict:
+    """把选中的多个数据源合成一个"合并数据源"，之后就能一起分析。"""
+    entries = []
+    for ds_id in req.ids:
+        ds = store.get_datasource(ds_id)
+        if not ds:
+            raise HTTPException(status_code=404, detail=f"数据源不存在：{ds_id}")
+        entries.append(ds)
+
+    try:
+        db_path, profile = combine_datasources(entries)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"合并失败：{exc}") from exc
+
+    name = req.name or ("合并：" + " + ".join(d["name"] for d in entries))
+    ds = store.add_datasource(name=name, filename="(合并)", db_path=db_path, profile=profile)
+    return {
+        "id": ds["id"],
+        "name": ds["name"],
+        "tables": [{"name": t["name"], "rows": t["rows"]} for t in profile["tables"]],
+        "members": req.ids,
+    }

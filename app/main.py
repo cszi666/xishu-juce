@@ -105,3 +105,8 @@ def index() -> FileResponse:
 
 if settings.web_dir.exists():
     app.mount("/static", StaticFiles(directory=str(settings.web_dir)), name="static")
+
+# 图表库随应用分发（ECharts 从 npmmirror 下载后内置），避免境外 CDN 不可用导致图表消失
+_vendor = settings.web_dir / "vendor"
+if _vendor.exists():
+    app.mount("/vendor", StaticFiles(directory=str(_vendor)), name="vendor")

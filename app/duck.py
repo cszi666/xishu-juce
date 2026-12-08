@@ -254,3 +254,36 @@ def sample_rows(db_path: str | Path, table: str, limit: int = 3) -> list[list[An
         return [[to_jsonable(v) for v in r] for r in rows]
     except Exception:
         return []
+
+def combine_datasources(entries: list[dict]) -> tuple[str, dict]:
+    """把多个数据源的表合并到一个新 DuckDB 里。
+
+    用于"选两份数据一起分析"：各自 ATTACH 只读，再把表复制进新库；
+    表名冲突时给后加入的加序号后缀，保证都能被问到。
+    """
+    s = get_settings()
+    token = uuid.uuid4().hex[:12]
+    out = s.data_dir / "datasources" / f"combo_{token}.duckdb"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        out.unlink()
+
+    conn = duckdb.connect(str(out))
+    used: set[str] = set()
+    try:
+        for i, ds in enumerate(entries):
+            src = resolve_db_path(ds["db_path"]).as_posix()
+            alias = f"src{i}"
+            conn.execute(f"ATTACH '{src}' AS {alias} (READ_ONLY)")
+            tables = [r[0] for r in conn.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_catalog=? AND table_schema='main'", [alias]).fetchall()]
+            for t in tables:
+                name = t if t not in used else f"{t}_{i}"
+                used.add(name)
+                conn.execute(f'CREATE TABLE main."{name}" AS SELECT * FROM {alias}."{t}"')
+            conn.execute(f"DETACH {alias}")
+        profile = {"tables": profile_db(out, conn=conn)}
+    finally:
+        conn.close()
+    return str(Path("datasources") / out.name), profile
