@@ -1,21 +1,60 @@
-{"question": "一共有多少条订单记录", "gold_sql": "SELECT COUNT(*) FROM sales", "group": "单表聚合"}
-{"question": "按区域统计销售金额", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "各渠道的订单数量", "gold_sql": "SELECT 渠道, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "各品类的销售金额", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "平均每笔订单的金额是多少", "gold_sql": "SELECT ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales", "group": "单表聚合"}
-{"question": "各区域的平均订单金额", "gold_sql": "SELECT 区域, ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "不同区域的订单数量分布", "gold_sql": "SELECT 区域, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "按渠道统计销售金额", "gold_sql": "SELECT 渠道, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "各品类的数量合计", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(数量 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "销售金额最高的区域是哪些", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 10", "group": "排名"}
-{"question": "订单数量最多的渠道", "gold_sql": "SELECT 渠道, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 10", "group": "排名"}
-{"question": "每月销售金额的变化趋势", "gold_sql": "SELECT date_trunc('month', CAST(下单日期 AS TIMESTAMP)) AS m, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 1 LIMIT 60", "group": "时间序列"}
-{"question": "各区域销售金额的总和是多少", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "一共有多少条选课记录", "gold_sql": "SELECT COUNT(*) FROM courses", "group": "单表聚合"}
-{"question": "各年级的选课人数", "gold_sql": "SELECT 年级, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "各课程的平均成绩是多少", "gold_sql": "SELECT 课程, ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "各课程的选课人数分布", "gold_sql": "SELECT 课程, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合"}
-{"question": "平均成绩是多少", "gold_sql": "SELECT ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses", "group": "单表聚合"}
-{"question": "各区域的销售额占比是多少", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)) / (SELECT SUM(CAST(金额 AS DOUBLE)) FROM sales) * 100, 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "比率计算"}
-{"question": "线上直营渠道的销售金额是多少", "gold_sql": "SELECT ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales WHERE 渠道 = '线上直营'", "group": "条件过滤"}
-{"question": "一共有多少个不同的客户", "gold_sql": "SELECT COUNT(DISTINCT 客户编号) FROM sales", "group": "去重计数"}
+{"question": "一共有多少条订单", "gold_sql": "SELECT COUNT(*) FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "一共有多少个不同的收货地址", "gold_sql": "SELECT COUNT(DISTINCT \"收货地址\") FROM tmall", "group": "去重计数", "dataset": "tmall"}
+{"question": "各收货地址的订单数量", "gold_sql": "SELECT \"收货地址\", COUNT(*) FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "tmall"}
+{"question": "各收货地址的总金额", "gold_sql": "SELECT \"收货地址\", ROUND(SUM(\"总金额\"), 2) FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "tmall"}
+{"question": "平均每笔订单的金额", "gold_sql": "SELECT ROUND(AVG(\"总金额\"), 2) FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "订单总金额是多少", "gold_sql": "SELECT ROUND(SUM(\"总金额\"), 2) FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "各收货地址的平均订单金额", "gold_sql": "SELECT \"收货地址\", ROUND(AVG(\"总金额\"), 2) FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "tmall"}
+{"question": "总金额最高的前 5 个收货地址", "gold_sql": "SELECT \"收货地址\", ROUND(SUM(\"总金额\"), 2) FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 5", "group": "排名", "dataset": "tmall"}
+{"question": "订单数最少的 3 个收货地址", "gold_sql": "SELECT \"收货地址\", COUNT(*) AS c FROM tmall GROUP BY 1 ORDER BY 2 ASC LIMIT 3", "group": "排名", "dataset": "tmall"}
+{"question": "退款金额合计是多少", "gold_sql": "SELECT ROUND(SUM(\"退款金额\"), 2) FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "发生过退款的订单有多少笔", "gold_sql": "SELECT COUNT(*) FROM tmall WHERE \"退款金额\" > 0", "group": "条件过滤", "dataset": "tmall"}
+{"question": "退款订单占比是多少", "gold_sql": "SELECT ROUND(COUNT(*) FILTER (WHERE \"退款金额\" > 0) * 100.0 / COUNT(*), 2) FROM tmall", "group": "比率计算", "dataset": "tmall"}
+{"question": "各收货地址的退款金额", "gold_sql": "SELECT \"收货地址\", ROUND(SUM(\"退款金额\"), 2) FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "tmall"}
+{"question": "没有付款时间的订单有多少", "gold_sql": "SELECT COUNT(*) FROM tmall WHERE \"订单付款时间\" IS NULL", "group": "条件过滤", "dataset": "tmall"}
+{"question": "未付款订单的占比", "gold_sql": "SELECT ROUND(COUNT(*) FILTER (WHERE \"订单付款时间\" IS NULL) * 100.0 / COUNT(*), 2) FROM tmall", "group": "比率计算", "dataset": "tmall"}
+{"question": "每天的订单数量", "gold_sql": "SELECT CAST(\"订单创建时间\" AS DATE) AS d, COUNT(*) FROM tmall GROUP BY 1 ORDER BY 1 LIMIT 60", "group": "时间序列", "dataset": "tmall"}
+{"question": "每天的平均订单金额", "gold_sql": "SELECT CAST(\"订单创建时间\" AS DATE) AS d, ROUND(AVG(\"总金额\"), 2) FROM tmall GROUP BY 1 ORDER BY 1 LIMIT 60", "group": "时间序列", "dataset": "tmall"}
+{"question": "订单创建时间最早和最晚分别是哪天", "gold_sql": "SELECT MIN(\"订单创建时间\"), MAX(\"订单创建时间\") FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "单笔订单的最高金额", "gold_sql": "SELECT ROUND(MAX(\"总金额\"), 2) FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "单笔订单的最低金额", "gold_sql": "SELECT ROUND(MIN(\"总金额\"), 2) FROM tmall", "group": "单表聚合", "dataset": "tmall"}
+{"question": "总金额在 1000 元以上的订单有多少", "gold_sql": "SELECT COUNT(*) FROM tmall WHERE \"总金额\" > 1000", "group": "条件过滤", "dataset": "tmall"}
+{"question": "总金额大于平均值的订单有多少", "gold_sql": "SELECT COUNT(*) FROM tmall WHERE \"总金额\" > (SELECT AVG(\"总金额\") FROM tmall)", "group": "子查询", "dataset": "tmall"}
+{"question": "北京地区的订单数和总金额", "gold_sql": "SELECT COUNT(*), ROUND(SUM(\"总金额\"), 2) FROM tmall WHERE \"收货地址\" = '北京'", "group": "条件过滤", "dataset": "tmall"}
+{"question": "各收货地址的客单价排名前 3", "gold_sql": "SELECT \"收货地址\", ROUND(AVG(\"总金额\"), 2) AS a FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 3", "group": "排名", "dataset": "tmall"}
+{"question": "2 月 15 日的订单数量", "gold_sql": "SELECT COUNT(*) FROM tmall WHERE CAST(\"订单创建时间\" AS DATE) = DATE '2020-02-15'", "group": "时间过滤", "dataset": "tmall"}
+{"question": "2 月 20 日到 2 月 25 日的总金额", "gold_sql": "SELECT ROUND(SUM(\"总金额\"), 2) FROM tmall WHERE CAST(\"订单创建时间\" AS DATE) BETWEEN DATE '2020-02-20' AND DATE '2020-02-25'", "group": "时间过滤", "dataset": "tmall"}
+{"question": "订单总金额的中位数", "gold_sql": "SELECT ROUND(MEDIAN(\"总金额\"), 2) FROM tmall", "group": "分位数", "dataset": "tmall"}
+{"question": "订单总金额的 95 分位数", "gold_sql": "SELECT ROUND(QUANTILE_CONT(\"总金额\", 0.95), 2) FROM tmall", "group": "分位数", "dataset": "tmall"}
+{"question": "实付金额与总金额的差额合计", "gold_sql": "SELECT ROUND(SUM(\"总金额\" - \"买家实际支付金额\"), 2) FROM tmall", "group": "派生指标", "dataset": "tmall"}
+{"question": "各收货地址的订单数占比", "gold_sql": "SELECT \"收货地址\", ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM tmall), 2) FROM tmall GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "比率计算", "dataset": "tmall"}
+{"question": "一共有多少条订单记录", "gold_sql": "SELECT COUNT(*) FROM sales", "group": "单表聚合", "dataset": "sales"}
+{"question": "按区域统计销售金额", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "各渠道的订单数量", "gold_sql": "SELECT 渠道, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "各品类的销售金额", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "平均每笔订单的金额是多少", "gold_sql": "SELECT ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales", "group": "单表聚合", "dataset": "sales"}
+{"question": "各区域的平均订单金额", "gold_sql": "SELECT 区域, ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "不同区域的订单数量分布", "gold_sql": "SELECT 区域, COUNT(*) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "各品类的数量合计", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(数量 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "销售金额最高的区域是哪些", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 10", "group": "排名", "dataset": "sales"}
+{"question": "每月销售金额的变化趋势", "gold_sql": "SELECT DATE_TRUNC('month', CAST(下单日期 AS TIMESTAMP)) AS m, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 1 LIMIT 60", "group": "时间序列", "dataset": "sales"}
+{"question": "各区域的销售额占比是多少", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)) * 100.0 / (SELECT SUM(CAST(金额 AS DOUBLE)) FROM sales), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "比率计算", "dataset": "sales"}
+{"question": "只统计线上直营渠道的销售金额", "gold_sql": "SELECT ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales WHERE 渠道 = '线上直营'", "group": "条件过滤", "dataset": "sales"}
+{"question": "每天的下单数量", "gold_sql": "SELECT CAST(下单日期 AS DATE) AS d, COUNT(*) FROM sales GROUP BY 1 ORDER BY 1 LIMIT 120", "group": "时间序列", "dataset": "sales"}
+{"question": "订单金额的中位数", "gold_sql": "SELECT ROUND(MEDIAN(CAST(金额 AS DOUBLE)), 2) FROM sales", "group": "分位数", "dataset": "sales"}
+{"question": "金额最高的 10 笔订单", "gold_sql": "SELECT 订单号, ROUND(CAST(金额 AS DOUBLE), 2) FROM sales ORDER BY 2 DESC LIMIT 10", "group": "排名", "dataset": "sales"}
+{"question": "各区域的客户数", "gold_sql": "SELECT 区域, COUNT(DISTINCT 客户编号) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "去重计数", "dataset": "sales"}
+{"question": "2025 年 6 月的订单数量", "gold_sql": "SELECT COUNT(*) FROM sales WHERE DATE_TRUNC('month', CAST(下单日期 AS TIMESTAMP)) = DATE '2025-06-01'", "group": "时间过滤", "dataset": "sales"}
+{"question": "每个客户的平均消费金额", "gold_sql": "SELECT 客户编号, ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "各渠道的销售金额", "gold_sql": "SELECT 渠道, ROUND(SUM(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "销售金额超过 1000 的订单有多少", "gold_sql": "SELECT COUNT(*) FROM sales WHERE CAST(金额 AS DOUBLE) > 1000", "group": "条件过滤", "dataset": "sales"}
+{"question": "数量最多的前 3 个品类", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(数量 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 3", "group": "排名", "dataset": "sales"}
+{"question": "各区域的订单金额总和与平均值", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2), ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
+{"question": "一共有多少条选课记录", "gold_sql": "SELECT COUNT(*) FROM courses", "group": "单表聚合", "dataset": "courses"}
+{"question": "各年级的选课人数", "gold_sql": "SELECT 年级, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
+{"question": "各课程的平均成绩是多少", "gold_sql": "SELECT 课程, ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
+{"question": "平均成绩是多少", "gold_sql": "SELECT ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses", "group": "单表聚合", "dataset": "courses"}
+{"question": "平均学分是多少", "gold_sql": "SELECT ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses", "group": "单表聚合", "dataset": "courses"}
+{"question": "实际选课的人数有多少", "gold_sql": "SELECT COUNT(*) FROM courses WHERE 是否选课 = '是'", "group": "条件过滤", "dataset": "courses"}
+{"question": "各年级的平均学分", "gold_sql": "SELECT 年级, ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
+{"question": "成绩最高的 5 条记录", "gold_sql": "SELECT 学号, 课程, CAST(成绩 AS DOUBLE) FROM courses ORDER BY 3 DESC LIMIT 5", "group": "排名", "dataset": "courses"}
