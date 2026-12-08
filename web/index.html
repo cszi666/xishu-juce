@@ -870,6 +870,13 @@ const STATS_METHODS = [
     { key: 'value_col', label: '数值字段', type: 'column', defIndex: 0 }, { key: 'group_col', label: '分组字段', type: 'column', defIndex: 1 },
     { key: 'group_a', label: '分组 A', type: 'text', placeholder: '如 是' }, { key: 'group_b', label: '分组 B', type: 'text', placeholder: '如 否' }],
     payload: (v, ds, table) => ({ datasource_id: ds, table, value_col: v.value_col, group_col: v.group_col, group_a: v.group_a, group_b: v.group_b }) },
+  { id: 'mannwhitney', name: 'Mann-Whitney U（非参数）', path: '/api/stats/mannwhitney', fields: [
+    { key: 'value_col', label: '数值字段', type: 'column', defIndex: 0 }, { key: 'group_col', label: '分组字段', type: 'column', defIndex: 1 },
+    { key: 'group_a', label: '分组 A', type: 'text', placeholder: '如 是' }, { key: 'group_b', label: '分组 B', type: 'text', placeholder: '如 否' }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, value_col: v.value_col, group_col: v.group_col, group_a: v.group_a, group_b: v.group_b }) },
+  { id: 'wilcoxon', name: 'Wilcoxon 符号秩（配对）', path: '/api/stats/wilcoxon', fields: [
+    { key: 'col_a', label: '列 A（前测）', type: 'column', defIndex: 0 }, { key: 'col_b', label: '列 B（后测）', type: 'column', defIndex: 1 }],
+    payload: (v, ds, table) => ({ datasource_id: ds, table, col_a: v.col_a, col_b: v.col_b }) },
   { id: 'anova', name: '方差分析', path: '/api/stats/anova', fields: [
     { key: 'value_col', label: '数值字段', type: 'column', defIndex: 0 }, { key: 'group_col', label: '分组字段', type: 'column', defIndex: 1 },
     { key: 'max_groups', label: '最大分组数', type: 'number', def: 10, min: 2, max: 50 }],

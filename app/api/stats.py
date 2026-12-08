@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 
 from app import store
 from app.stats import (
-    StatsError, anova, bootstrap, chi2, correlation, describe, monte_carlo,
-    power_analysis, qq_plot, regression, ttest,
+    StatsError, anova, bootstrap, chi2, correlation, describe, mann_whitney,
+    monte_carlo, power_analysis, qq_plot, regression, ttest, wilcoxon,
 )
 
 router = APIRouter(prefix="/stats", tags=["stats"])
@@ -86,6 +86,13 @@ class PowerReq(BaseModel):
     alpha: float = 0.05
     power: float = 0.8
     n_per_group: int | None = None
+
+
+class PairedReq(BaseModel):
+    datasource_id: str
+    table: str
+    col_a: str
+    col_b: str
 
 
 class QQReq(BaseModel):
@@ -162,3 +169,14 @@ def api_power(req: PowerReq) -> dict:
 @router.post("/qq")
 def api_qq(req: QQReq) -> dict:
     return _run(qq_plot, _ds(req.datasource_id), req.table, req.column)
+
+
+@router.post("/mannwhitney")
+def api_mannwhitney(req: TTestReq) -> dict:
+    return _run(mann_whitney, _ds(req.datasource_id), req.table, req.value_col,
+                req.group_col, req.group_a, req.group_b)
+
+
+@router.post("/wilcoxon")
+def api_wilcoxon(req: PairedReq) -> dict:
+    return _run(wilcoxon, _ds(req.datasource_id), req.table, req.col_a, req.col_b)

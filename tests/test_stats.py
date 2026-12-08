@@ -164,3 +164,45 @@ def test_regression_band_single_x(ds):
 def test_regression_no_band_multi_x(ds):
     out = regression(ds, "sales", "金额", ["数量", "折扣"])
     assert out["chart"] is None
+
+def test_mann_whitney_matches_scipy(ds):
+    """与 scipy 对拍：同一数据下 U 统计量与 p 值必须一致。"""
+    from scipy import stats as sps
+    import pandas as pd
+
+    out = client.post("/api/stats/mannwhitney", json={
+        "datasource_id": ds["id"], "table": "sales",
+        "value_col": "金额", "group_col": "区域",
+        "group_a": "华东", "group_b": "华南",
+    }).json()
+    assert out["kind"] == "mann_whitney"
+    from app.duck import execute
+
+    def col(region):
+        out = execute(ds["db_path"], f'SELECT 金额 FROM sales WHERE 区域 = \'{region}\'')
+        return [r[0] for r in out["rows"]]
+
+    a, b = col("华东"), col("华南")
+    stat, p = sps.mannwhitneyu(a, b, alternative="two-sided")
+    assert abs(out["statistic"] - stat) < 0.01
+    assert abs(out["p_value"] - p) < 1e-9
+    assert -1 <= out["effect_size"] <= 1
+
+
+def test_wilcoxon_runs(ds):
+    out = client.post("/api/stats/wilcoxon", json={
+        "datasource_id": ds["id"], "table": "sales",
+        "col_a": "金额", "col_b": "数量",
+    }).json()
+    assert out["kind"] == "wilcoxon"
+    assert 0 <= out["p_value"] <= 1
+    assert "Wilcoxon" in out["test"]
+
+
+def test_mann_whitney_needs_enough_samples(ds):
+    resp = client.post("/api/stats/mannwhitney", json={
+        "datasource_id": ds["id"], "table": "sales",
+        "value_col": "金额", "group_col": "区域",
+        "group_a": "不存在的组", "group_b": "华南",
+    })
+    assert resp.status_code in (400, 422)

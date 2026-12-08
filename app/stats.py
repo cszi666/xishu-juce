@@ -512,3 +512,93 @@ def qq_plot(ds: dict, table: str, column: str) -> dict:
                   "x_name": "理论分位数", "y_name": "样本分位数", "points": points},
         "warnings": warn,
     }
+
+def mann_whitney(ds: dict, table: str, value_col: str, group_col: str,
+                 group_a: str, group_b: str) -> dict:
+    """Mann-Whitney U：两组独立样本的非参数检验，不要求正态。"""
+    df = load_frame(ds, table, [value_col, group_col])
+    values, groups = _group_series(df, value_col, group_col)
+    a = values[groups == str(group_a)]
+    b = values[groups == str(group_b)]
+    n1, n2 = len(a), len(b)
+    if n1 < 3 or n2 < 3:
+        raise StatsError(f"两组样本量不足（{n1} / {n2}），非参数检验建议每组 ≥3")
+
+    stat, p = sps.mannwhitneyu(a, b, alternative="two-sided")
+    # 秩二列相关：r = 1 - 2U/(n1*n2)，取值范围 [-1, 1]
+    r = float(1 - 2 * stat / (n1 * n2))
+    size = "小" if abs(r) < 0.1 else "中" if abs(r) < 0.3 else "大"
+    sig = "拒绝原假设（分布差异显著）" if p < 0.05 else "不能拒绝原假设（未见显著差异）"
+    summary = (f"「{group_a}」中位数 {a.median():.2f}（n={n1}），「{group_b}」中位数 {b.median():.2f}（n={n2}）；"
+               f"Mann-Whitney U={stat:.1f}，{_p_text(p)}，在 α=0.05 下{sig}；"
+               f"秩二列相关 r={r:.2f}（{size}）。该检验比较的是分布位置，不依赖正态假设。")
+
+    return {
+        "kind": "mann_whitney",
+        "table": table,
+        "test": "Mann-Whitney U 检验（非参数）",
+        "statistic": round(float(stat), 4),
+        "p_value": float(p),
+        "effect_size": round(r, 4),
+        "effect_name": "秩二列相关 r",
+        "groups": [
+            {"name": str(group_a), "n": n1, "median": round(float(a.median()), 4),
+             "mean": round(float(a.mean()), 4)},
+            {"name": str(group_b), "n": n2, "median": round(float(b.median()), 4),
+             "mean": round(float(b.mean()), 4)},
+        ],
+        "summary_cn": summary,
+        "chart": {
+            "type": "boxplot",
+            "title": f"{value_col} 在「{group_a}」与「{group_b}」的分布",
+            "categories": [str(group_a), str(group_b)],
+            "boxes": [_box(a), _box(b)],
+        },
+        "warnings": _warnings(n1 + n2, [n1, n2]),
+    }
+
+
+def wilcoxon(ds: dict, table: str, col_a: str, col_b: str) -> dict:
+    """Wilcoxon 符号秩：两列配对样本的非参数检验（例：前后测）。"""
+    df = load_frame(ds, table, [col_a, col_b])
+    a = pd.to_numeric(df[col_a], errors="coerce")
+    b = pd.to_numeric(df[col_b], errors="coerce")
+    mask = a.notna() & b.notna()
+    a, b = a[mask], b[mask]
+    n = len(a)
+    if n < 5:
+        raise StatsError(f"配对样本量不足（{n}），Wilcoxon 建议 ≥5 对")
+    diff = a - b
+    if (diff == 0).all():
+        raise StatsError("两列完全相同，无法检验")
+
+    stat, p = sps.wilcoxon(a, b, zero_method="wilcox", alternative="two-sided")
+    # 效应量 r = Z / sqrt(N)，用正态近似换算
+    z = sps.norm.isf(p / 2)
+    r = float(z / math.sqrt(n))
+    size = "小" if abs(r) < 0.1 else "中" if abs(r) < 0.3 else "大"
+    sig = "拒绝原假设（前后差异显著）" if p < 0.05 else "不能拒绝原假设（未见显著差异）"
+    summary = (f"配对样本 n={n}；「{col_a}」中位数 {a.median():.2f}，"
+               f"「{col_b}」中位数 {b.median():.2f}，差值中位数 {diff.median():.2f}；"
+               f"Wilcoxon 统计量={stat:.1f}，{_p_text(p)}，在 α=0.05 下{sig}；"
+               f"效应量 r={r:.2f}（{size}）。")
+
+    return {
+        "kind": "wilcoxon",
+        "table": table,
+        "test": "Wilcoxon 符号秩检验（非参数配对）",
+        "statistic": round(float(stat), 4),
+        "p_value": float(p),
+        "effect_size": round(r, 4),
+        "effect_name": "效应量 r",
+        "n_pairs": n,
+        "median_diff": round(float(diff.median()), 4),
+        "summary_cn": summary,
+        "chart": {
+            "type": "boxplot",
+            "title": f"{col_a} 与 {col_b} 的配对差异",
+            "categories": [col_a, col_b],
+            "boxes": [_box(a), _box(b)],
+        },
+        "warnings": _warnings(n),
+    }
