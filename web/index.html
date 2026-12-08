@@ -177,6 +177,11 @@ button{font:inherit;cursor:pointer}
 .admin-tab{border:none;background:transparent;text-align:left;padding:9px 10px;border-radius:8px;font-size:13px;color:#64748b}
 .admin-tab:hover{background:#f5f8ff;color:var(--brand)}
 .admin-tab.active{background:var(--brand-weak);color:var(--brand);font-weight:600}
+.help-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.help-title{font-weight:600;font-size:14px;color:var(--text);margin-bottom:4px}
+.help-desc{color:var(--muted);font-size:12.5px;margin-bottom:8px}
+.help-steps{margin:0 0 6px 18px;padding:0;color:var(--text);font-size:13px;line-height:1.75}
+.help-tip{background:#f8fafc;border-left:3px solid #cbd5e1;padding:6px 10px;border-radius:4px;color:#64748b;font-size:12px;margin-top:6px}
 .admin-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
 .admin-head{height:60px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;background:var(--panel);border-bottom:1px solid var(--line)}
 .admin-head h2{margin:0;font-size:16px}
@@ -346,6 +351,7 @@ body.auth-pending .login-overlay{display:flex}
     <button class="admin-tab" data-atab="records" type="button">问答记录</button>
     <button class="admin-tab" data-atab="sources" type="button">数据源</button>
     <button class="admin-tab" data-atab="eval" type="button">评测</button>
+    <button class="admin-tab" data-atab="help" type="button">使用说明</button>
   </aside>
   <main class="admin-main">
     <div class="admin-head"><h2 id="adminTitle">概览</h2><div class="admin-head-actions"><button class="btn ghost" id="adminRefresh" type="button">刷新</button><button class="icon-btn" id="adminClose" type="button" title="关闭">×</button></div></div>
@@ -1348,7 +1354,7 @@ function exportStatsPng() {
 }
 /* ===== 11. 管理后台 ===== */
 const adminState = { tab: 'overview', overview: null, filter: 'all', expanded: null, steps: null, chart: null };
-const ADMIN_TITLES = { overview: '概览', records: '问答记录', sources: '数据源', eval: '评测' };
+const ADMIN_TITLES = { overview: '概览', records: '问答记录', sources: '数据源', eval: '评测', help: '使用说明' };
 function disposeAdminChart() { if (adminState.chart) { try { adminState.chart.dispose(); } catch (_) { /* 忽略 */ } adminState.chart = null; } }
 function updateAdminTabs() {
   $$('#adminModal .admin-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.atab === adminState.tab));
@@ -1363,9 +1369,11 @@ function closeAdmin() { $('#adminModal').classList.remove('open'); disposeAdminC
 function switchAdminTab(tab) {
   if (!ADMIN_TITLES[tab]) return;
   adminState.tab = tab; adminState.expanded = null; adminState.steps = null; updateAdminTabs(); disposeAdminChart();
+  if (tab === 'help') { renderAdminHelp(); return; }
   if (tab === 'eval') loadAdminEval(); else if (adminState.overview) renderAdminTab(); else loadAdminTab();
 }
 async function loadAdminTab() {
+  if (adminState.tab === 'help') { renderAdminHelp(); return; }
   if (adminState.tab === 'eval') return loadAdminEval();
   const tab = adminState.tab;
   $('#adminBody').innerHTML = '<div class="eval-loading">加载中…</div>';
@@ -1377,7 +1385,112 @@ async function loadAdminTab() {
     if (adminState.tab === tab) renderAdminTab();
   } catch (err) { if (adminState.tab === tab) $('#adminBody').innerHTML = `<div class="eval-error">加载管理后台失败：${esc(err.message || '网络错误')}</div>`; }
 }
-function renderAdminTab() { if (!adminState.overview) return; if (adminState.tab === 'records') renderAdminRecords(); else if (adminState.tab === 'sources') renderAdminSources(); else renderAdminOverview(); }
+function renderAdminTab() {
+  if (adminState.tab === 'help') { renderAdminHelp(); return; }
+  if (!adminState.overview) return;
+  if (adminState.tab === 'records') renderAdminRecords(); else if (adminState.tab === 'sources') renderAdminSources(); else renderAdminOverview();
+}
+/* ===== 使用说明（后台管理内置文档） ===== */
+const HELP_STATUS = [
+  { name: 'R1 数据分析', state: '达成', detail: '接入/结构理解/问数/概览/追问/相对时间；多表 JOIN 未实现' },
+  { name: 'R2 数据可视化', state: '达成', detail: '图表推荐与切换、排序、CSV/PNG 导出、缩放；地图未实现' },
+  { name: 'R3 统计模拟', state: '达成', detail: '12 个方法，含非参数检验、Bootstrap、蒙特卡洛、功效分析' },
+  { name: 'R4 非功能', state: '达成', detail: '登录鉴权、限流、只读护栏、可离线、云端部署、可追溯、可评测' },
+];
+
+const HELP_SECTIONS = [
+  { title: '① 登录与退出', desc: '进入系统先登录，所有接口都需要令牌。',
+    steps: ['打开页面，输入账号 admin、密码 123（可在服务器 .env 里改 SQLENS_ADMIN_USER / SQLENS_ADMIN_PASSWORD）',
+            '登录成功后进入主界面，令牌存在浏览器本地，下次免登录',
+            '右上角「退出」清除令牌，回到登录页'],
+    tips: ['令牌等同访问权限，不要发给别人'] },
+
+  { title: '② 上传数据', desc: '支持 CSV / Parquet，可按文件或拖拽上传，一次可选多个。',
+    steps: ['点「上传数据」选择文件（可按住 Ctrl 多选），或把文件拖进左栏',
+            '多文件会依次上传，按钮显示「上传中 2/3…」',
+            '全部完成后自动选中最后一个成功的数据源',
+            '部分失败会提示「成功 X 个，失败 Y 个」并列出原因'],
+    tips: ['单文件上限 200 MB', '中文列名支持，带空格/括号的列名也能用'] },
+
+  { title: '③ 数据源管理', desc: '左侧列表里的每张卡片就是一个数据源。',
+    steps: ['点击卡片切换当前分析对象',
+            '点名称后的 ✎ 重命名',
+            '点右上角 × 删除（会连同数据库文件一起删，不可恢复）',
+            '勾选多个卡片 → 点「合并分析」，把多份数据合成一个新数据源「合并1、合并2…」'],
+    tips: ['合并是快照，原数据源更新后需要重新合并', '合并数据源可以再被勾选合并'] },
+
+  { title: '④ 自然语言问数', desc: '用中文直接提问，系统生成 SQL、执行、出图，并自检结果。',
+    steps: ['在输入框输入问题，例如「各区域的金额」「每月订单量的趋势」',
+            '回车发送，右侧实时显示执行阶段（检索→生成→校验→执行→自检→结论）',
+            '结果区显示图表、表格与中文结论'],
+    tips: ['问具体字段和口径，结果更准', '支持「近 30 天 / 最近 7 天」这类相对时间'] },
+
+  { title: '⑤ 数据概览', desc: '问“这些数据代表什么”，不生成 SQL，直接解释结构。',
+    steps: ['输入「这些数据代表什么」「这表是干啥的」「有哪些字段」',
+            '返回字段说明 + 前 8 行预览 + 可分析方向'],
+    tips: ['概览不会消耗 SQL 生成，费用更低'] },
+
+  { title: '⑥ 追问与图表', desc: '可以接着上一轮继续问，也能指定图表类型。',
+    steps: ['「那用饼图呢」「能否在原来表中加个柱状图」「横坐标为区域纵坐标为金额」',
+            '系统会沿用上一轮的口径，只改图表或坐标',
+            '「横轴/纵轴分别表示什么」会解释当前图表'],
+    tips: ['追问改写依赖最近 3 轮对话'] },
+
+  { title: '⑦ 结果表与导出', desc: '结果表格可排序，可一键导出。',
+    steps: ['点表头切换升/降序（数值按大小，文本按拼音）',
+            '「导出 CSV」导出当前结果（带 BOM，Excel 不乱码）',
+            '「导出 PNG」导出图表（2 倍分辨率、白底）'],
+    tips: ['统计分析的图表同样支持导出 PNG'] },
+
+  { title: '⑧ 统计分析', desc: '右侧「统计分析」面板，12 个方法覆盖描述、检验、回归、模拟。',
+    steps: ['选数据源与表（自动读取字段）',
+            '选方法：描述统计 / t 检验 / 方差分析 / 卡方 / 相关 / 回归 / Bootstrap / 蒙特卡洛 / 功效 / QQ / Mann-Whitney / Wilcoxon',
+            '填参数后点「运行分析」，返回指标表、结论、图表'],
+    tips: ['每个结论都带 p 值、效应量与置信区间', '非参数检验适合不满足正态假设的数据'] },
+
+  { title: '⑨ 统计结果转入对话', desc: '统计分析的结果可以一键交给模型解释。',
+    steps: ['运行一次统计分析',
+            '点结果上方的「转入对话解释」',
+            '结论与关键指标会填进输入框，按回车发送',
+            '模型会用通俗中文说明这次检验说明什么、不能说明什么'],
+    tips: ['只带数值指标，不会把数据源编号发进去'] },
+
+  { title: '⑩ 评测', desc: '用固定评测集检验问数准确率。',
+    steps: ['点「评测报告」→ 选数据源 → 开始评测',
+            '系统按用例逐条执行，用执行等价判断是否答对',
+            '完成后显示总准确率、分组表现与失败样例'],
+    tips: ['当前评测集 60 条；tmall 数据实测 90%，sales 86.4%'] },
+
+  { title: '⑪ 管理后台', desc: '左栏底部「管理后台」，五个标签页。',
+    steps: ['概览：提问数、费用、成功/存疑/拒绝/失败、近 7 天趋势',
+            '问答记录：每条提问的状态、耗时、费用，点开看每一步',
+            '数据源：名称、表、行数、创建时间',
+            '评测：最近一次评测报告',
+            '使用说明：就是当前这一页'],
+    tips: ['排查问题时先看「问答记录」里失败那条的阶段信息'] },
+
+  { title: '⑫ 能力边界（答辩时会被问）', desc: '系统明确知道自己做不到什么，并会如实说明。',
+    steps: ['不预测未来：问“接下来会怎样”会说明只能看历史趋势',
+            '不改数据：问“修改表中数据”会说明这是只读分析系统',
+            '不做跨数据源对比：会建议合并成一个文件再分析',
+            '不支持地图可视化与多表 JOIN（后续工作）'],
+    tips: ['“宁可说不知道，也不编数字”是这套系统的设计原则'] },
+];
+
+function renderAdminHelp() {
+  const statusHtml = HELP_STATUS.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.state)}</td><td>${esc(s.detail)}</td></tr>`).join('');
+  const cards = HELP_SECTIONS.map((sec) => {
+    const steps = sec.steps.map((t, i) => `<li>${esc(t)}</li>`).join('');
+    const tips = (sec.tips || []).map((t) => `<div class="help-tip">提示：${esc(t)}</div>`).join('');
+    return `<div class="help-card"><div class="help-title">${esc(sec.title)}</div><div class="help-desc">${esc(sec.desc)}</div><ol class="help-steps">${steps}</ol>${tips}</div>`;
+  }).join('');
+  $('#adminBody').innerHTML = `
+    <div class="eval-section-title">功能完成度</div>
+    <table class="eval-table"><thead><tr><th>需求组</th><th>状态</th><th>说明</th></tr></thead><tbody>${statusHtml}</tbody></table>
+    <div class="eval-section-title" style="margin-top:18px">各项功能与用法</div>
+    ${cards}`;
+}
+
 function adminTime(v) {
   if (v === null || v === undefined || v === '') return '—';
   let n = Number(v); if (Number.isFinite(n)) { if (n < 1e11) n *= 1000; const d = new Date(n); if (!Number.isNaN(d.getTime())) return d.toTimeString().slice(0, 8); }
