@@ -78,3 +78,10 @@ def test_concurrent_reads_are_safe():
     with cf.ThreadPoolExecutor(max_workers=8) as pool:
         codes = list(pool.map(hit, range(8)))
     assert codes.count(200) >= 6, codes
+
+def test_overview_counts_unsupported_separately():
+    ds_id = _upload("unsup.csv")
+    done = _ask(ds_id, "各年级的平均成绩是多少")   # 数据里没有年级 → unsupported
+    assert done["data"].get("status") == "unsupported"
+    stats = client.get("/api/admin/overview").json()["stats"]
+    assert stats["unsupported"] >= 1

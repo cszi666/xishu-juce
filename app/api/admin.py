@@ -28,7 +28,7 @@ def overview(limit: int = 50, days: int = 7) -> dict:
 
     total_tokens = 0
     total_cost = 0.0
-    ok = failed = suspect = 0
+    ok = failed = suspect = unsupported = 0
     per_day: dict[str, dict] = defaultdict(lambda: {"questions": 0, "latency_sum": 0, "latency_n": 0})
 
     cutoff = (datetime.now() - timedelta(days=days - 1)).date().isoformat()
@@ -41,6 +41,8 @@ def overview(limit: int = 50, days: int = 7) -> dict:
             ok += 1
         elif status == "suspect":
             suspect += 1
+        elif status == "unsupported":
+            unsupported += 1
         else:
             failed += 1
 
@@ -85,6 +87,7 @@ def overview(limit: int = 50, days: int = 7) -> dict:
             "cost_usd": round(total_cost, 6),
             "ok": ok,
             "suspect": suspect,
+            "unsupported": unsupported,
             "failed": failed,
         },
         "daily": daily,
