@@ -396,3 +396,9 @@ def next_merge_name() -> str:
         if tail.isdigit():
             used.append(int(tail))
     return f"合并{(max(used) + 1) if used else 1}"
+
+def next_join_name() -> str:
+    """关联数据源的默认名：关联1、关联2……"""
+    rows = _rows("SELECT name FROM datasource WHERE name LIKE '关联%'")
+    used = [int(str(r.get("name") or "")[2:]) for r in rows if str(r.get("name") or "")[2:].isdigit()]
+    return f"关联{(max(used) + 1) if used else 1}"

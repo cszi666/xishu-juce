@@ -26,6 +26,7 @@ CHART_WORDS = (
     ("bar", ("柱状图", "柱形图", "条形图", "柱子")),
     ("line", ("折线图", "折线", "趋势线", "曲线图")),
     ("pie", ("饼图", "饼状图", "扇形图")),
+    ("map", ("地图", "省级地图", "热力地图")),
 )
 
 
@@ -47,6 +48,10 @@ def recommend(columns: list[str], rows: list[list], question: str = "",
 def _apply_preference(spec: dict | None, preferred: str | None, rows: list[list]) -> dict | None:
     if not spec or not preferred:
         return spec
+    if preferred == "map":
+        if spec.get("x") and len(spec.get("y") or []) == 1:
+            spec["type"] = "map"
+        return spec
     if preferred == "pie":
         # 饼图要求单一数值序列、且类别不能太多
         if len(spec.get("y") or []) == 1 and len(rows) <= 12:
@@ -60,6 +65,13 @@ def _apply_preference(spec: dict | None, preferred: str | None, rows: list[list]
 def _recommend_default(columns: list[str], rows: list[list], question: str = "") -> dict | None:
     if not rows or not columns:
         return None
+    # 分组列是中国省份、且有数值列 → 直接用地图
+    if len(columns) >= 2 and looks_like_provinces([row[0] for row in rows]):
+        numeric = [c for c in columns[1:] if any(isinstance(row[i + 1], (int, float)) and not isinstance(row[i + 1], bool)
+                                                  for row in rows for i in [columns.index(c) - 1])]
+        if len(numeric) == 1:
+            return {"type": "map", "x": columns[0], "y": [numeric[0]],
+                    "title": question or f"{numeric[0]}的地区分布"}
 
     numeric_cols = []
     for idx, _ in enumerate(columns):
@@ -102,3 +114,18 @@ def _looks_like_share(rows: list[list], idx: int) -> bool:
     if total <= 0:
         return False
     return abs(total - 100) < 1.5 or abs(total - 1) < 0.01
+PROVINCES = {
+    "北京", "天津", "河北", "山西", "内蒙古", "辽宁", "吉林", "黑龙江", "上海", "江苏",
+    "浙江", "安徽", "福建", "江西", "山东", "河南", "湖北", "湖南", "广东", "广西",
+    "海南", "重庆", "四川", "贵州", "云南", "西藏", "陕西", "甘肃", "青海", "宁夏",
+    "新疆", "台湾", "香港", "澳门",
+}
+
+
+def looks_like_provinces(values: list) -> bool:
+    """列值大多是中国省级行政区时，值得用地图展示。"""
+    items = [str(v).strip() for v in values if v is not None and str(v).strip()]
+    if not items:
+        return False
+    hits = sum(1 for v in items if v[:3] in PROVINCES or v[:2] in PROVINCES)
+    return hits / len(items) >= 0.7

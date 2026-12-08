@@ -287,3 +287,48 @@ def combine_datasources(entries: list[dict]) -> tuple[str, dict]:
     finally:
         conn.close()
     return str(Path("datasources") / out.name), profile
+
+def join_datasources(left: dict, right: dict, left_key: str, right_key: str,
+                     how: str = "inner") -> tuple[str, dict]:
+    """把两个数据源按指定键关联成一张宽表，生成新的数据源。
+
+    与 combine_datasources 的区别：combine 只是把表放在库里各问各的，
+    join 会真的按关联键合并成一张表，可以直接做跨表计算。
+    """
+    s = get_settings()
+    token = uuid.uuid4().hex[:12]
+    out = s.data_dir / "datasources" / f"join_{token}.duckdb"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        out.unlink()
+
+    how = how if how in {"inner", "left", "right", "full"} else "inner"
+    left_table = left["profile"]["tables"][0]["name"]
+    right_table = right["profile"]["tables"][0]["name"]
+    for ds, key in ((left, left_key), (right, right_key)):
+        cols = {c["name"] for c in ds["profile"]["tables"][0]["columns"]}
+        if key not in cols:
+            raise QueryError(f"关联键「{key}」不在表 {ds['profile']['tables'][0]['name']} 中")
+
+    conn = duckdb.connect(str(out))
+    try:
+        conn.execute(f"ATTACH '{resolve_db_path(left['db_path']).as_posix()}' AS l (READ_ONLY)")
+        conn.execute(f"ATTACH '{resolve_db_path(right['db_path']).as_posix()}' AS r (READ_ONLY)")
+        # 右表除关联键外的列都带 r_ 前缀，避免同名列互相覆盖
+        right_cols = [c["name"] for c in right["profile"]["tables"][0]["columns"]]
+        right_select = ", ".join(
+            f'r."{name}" AS "r_{name}"' for name in right_cols if name != right_key
+        )
+        name = f"{left_table}_x_{right_table}"[:60]
+        conn.execute(
+            f'CREATE TABLE "{name}" AS SELECT l.*, {right_select} '
+            f'FROM l."{left_table}" AS l {how.upper()} JOIN r."{right_table}" AS r '
+            f'ON l."{left_key}" = r."{right_key}"'
+        )
+        # 必须先断开 ATTACH：否则 profile_db 会在信息模式里看到外部库的表而报错
+        conn.execute("DETACH l")
+        conn.execute("DETACH r")
+        profile = {"tables": profile_db(out, conn=conn)}
+    finally:
+        conn.close()
+    return str(Path("datasources") / out.name), profile

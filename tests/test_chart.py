@@ -36,3 +36,24 @@ def test_pie_falls_back_when_too_many_categories():
 
 def test_empty_result_returns_none():
     assert recommend(["a"], [], "空结果") is None
+
+
+def test_map_for_province_column():
+    spec = recommend(["省份", "金额"], [["上海", 100.0], ["广东", 200.0]], "各省金额")
+    assert spec["type"] == "map"
+    assert spec["x"] == "省份"
+
+
+def test_non_province_stays_bar():
+    spec = recommend(["区域", "金额"], [["华东", 100.0], ["华南", 200.0]], "各区域金额")
+    assert spec["type"] in {"bar", "pie"}
+
+
+def test_map_preference_detected():
+    assert detect_preference("用地图展示各直辖市金额") == "map"
+
+
+def test_province_detection():
+    from app.chart import looks_like_provinces
+    assert looks_like_provinces(["上海", "广东", "内蒙古"])
+    assert not looks_like_provinces(["华东", "华南", "华北"])

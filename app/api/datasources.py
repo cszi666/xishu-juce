@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 
 from app import store
 from app.config import get_settings
-from app.duck import QueryError, combine_datasources, ingest, profile_db, resolve_db_path
+from app.duck import (QueryError, combine_datasources, ingest, join_datasources,
+                      profile_db, resolve_db_path)
 
 router = APIRouter(tags=["datasources"])
 
@@ -133,3 +134,54 @@ def rename_datasource(ds_id: str, req: RenameReq) -> dict:
         raise HTTPException(status_code=404, detail="数据源不存在")
     ds = store.get_datasource(ds_id)
     return {"ok": True, "id": ds_id, "name": ds["name"] if ds else name}
+
+class JoinReq(BaseModel):
+    left_id: str
+    right_id: str
+    left_key: str = Field(min_length=1, max_length=60)
+    right_key: str = Field(min_length=1, max_length=60)
+    how: str = "inner"
+    name: str | None = Field(default=None, max_length=60)
+
+
+@router.get("/datasources/join/suggest")
+def join_suggest(left_id: str, right_id: str) -> dict:
+    """猜关联键：优先同名列，其次 *_号 / *_id 命名的列。"""
+    left = store.get_datasource(left_id)
+    right = store.get_datasource(right_id)
+    if not left or not right:
+        raise HTTPException(status_code=404, detail="数据源不存在")
+    lcols = [c["name"] for c in left["profile"]["tables"][0]["columns"]]
+    rcols = [c["name"] for c in right["profile"]["tables"][0]["columns"]]
+    common = [c for c in lcols if c in rcols]
+    id_like = [c for c in lcols
+               if ("号" in c or c.lower().endswith("id")) and c in rcols]
+    ordered = sorted(set(common), key=lambda c: (0 if c in id_like else 1, lcols.index(c)))
+    return {
+        "left_table": left["profile"]["tables"][0]["name"],
+        "right_table": right["profile"]["tables"][0]["name"],
+        "candidates": [{"key": c, "left_key": c, "right_key": c} for c in ordered],
+    }
+
+
+@router.post("/datasources/join/run")
+def join(req: JoinReq) -> dict:
+    left = store.get_datasource(req.left_id)
+    right = store.get_datasource(req.right_id)
+    if not left or not right:
+        raise HTTPException(status_code=404, detail="数据源不存在")
+    try:
+        db_path, profile = join_datasources(left, right, req.left_key, req.right_key, req.how)
+    except QueryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"关联失败：{exc}") from exc
+
+    name = (req.name or "").strip() or store.next_join_name()
+    ds = store.add_datasource(name=name, filename="(关联)", db_path=db_path, profile=profile)
+    return {
+        "id": ds["id"], "name": ds["name"],
+        "tables": [{"name": t["name"], "rows": t["rows"]} for t in profile["tables"]],
+        "members": [req.left_id, req.right_id],
+        "on": {"left_key": req.left_key, "right_key": req.right_key, "how": req.how},
+    }
