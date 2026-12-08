@@ -434,13 +434,26 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
 
     history = _HISTORY.get(ds_id) or []
     standalone = q
-    if history and _is_followup(q) and not is_overview_question(q):
+
+    # "那用柱状图呢"这类：沿用上一轮的问题，只换图表类型
+    chart_ask = next((w for w in ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图") if w in q), None)
+    if history and chart_ask and (q.startswith(("那", "这", "把", "将", "改成", "换成", "用")) or len(q) <= 12):
+        standalone = f"{history[-1]['question']}，用{chart_ask}展示"
+        emit({"event": "stage", "stage": "rewrite",
+              "message": f"沿用上一轮口径：{standalone}", "data": {}})
+    elif history and _is_followup(q) and not is_overview_question(q):
         rewritten = _rewrite(history, q)
         if rewritten and rewritten != q:
             standalone = rewritten
             emit({"event": "stage", "stage": "rewrite", "message": f"结合上文改写：{standalone}", "data": {}})
 
     answer = _run_impl(ds, standalone, emit)
+
+    # 改写反而让模型答不了：退回用户原话再试一次，别把能答的问题弄丢
+    if answer.get("status") == "unsupported" and standalone != q:
+        emit({"event": "stage", "stage": "rewrite", "message": "改写结果无法回答，退回原问题", "data": {}})
+        answer = _run_impl(ds, q, emit)
+        standalone = q
     answer["question"] = question          # 回显用户原话
     answer["effective_question"] = standalone
     answer["status"] = answer.get("status") or "ok"
