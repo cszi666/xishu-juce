@@ -48,7 +48,8 @@ python -m venv .venv
 .\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 ```
 
-打开 <http://127.0.0.1:8000>，把 `data/demo/sales.csv` 拖进左栏，问：
+打开 <http://127.0.0.1:8000>，用 **admin / 123** 登录（可在 `.env` 里用 `SQLENS_ADMIN_USER` / `SQLENS_ADMIN_PASSWORD` 改），
+把 `data/demo/sales.csv` 拖进左栏，问：
 
 - 按区域统计销售金额
 - 各渠道的订单数量
@@ -165,7 +166,7 @@ sqlens/
 | POST | `/api/eval/run` | 发起一次评测（后台线程） |
 | GET | `/api/eval/reports/{id}` | 轮询评测报告 |
 | GET | `/api/eval/reports/latest` | 最近一次完成的评测 |
-| POST | `/api/stats/*` | 统计与模拟，共 9 个方法，见 §13 |
+| POST | `/api/stats/*` | 统计与模拟，共 10 个方法，见 §14 |
 
 > 鉴权：在 `.env` 里设置 `SQLENS_API_TOKEN` 后，除 `/api/health` 外所有接口都要带
 > `Authorization: Bearer <token>`；留空则不校验（仅限本地）。前端会提示输入一次并记住。
@@ -270,7 +271,19 @@ git push -u origin main        # 首次推送需要先在 GitHub 建好空仓库
 - 语义层（指标口径）尚未实现，同名指标可能口径不一致；
 - 评测集只有 18 条，统计意义有限，后续扩到 100+ 并做人工复核；
 - 无鉴权、无并发限流，公网部署前必须加反向代理与访问控制。
-## 13. 统计分析模块
+## 13. 数据集来源与获取
+
+现成的演示数据在 `data/demo/`（脚本生成的中文销售数据 + 选课数据）。
+真实公开数据集的清单、可直链下载的地址、需要登录的获取步骤，见
+[docs/datasets.md](<docs/datasets.md>)。
+
+其中实测最快的一份是**天猫订单样本**（2.8 万行、中文列名、Gitee 直链、约 200 KB/s）：
+
+```bash
+curl -L -o tmall.csv "https://gitee.com/linktime-cloud/example-datasets/raw/main/airbyte/tmall-order-sample.csv"
+```
+
+## 14. 统计分析模块
 
 除了"用中文问数"，系统还能对数据做**统计检验与模拟**，并且每个结论都附带不确定性
 （p 值、置信区间、效应量）——这是"分析"与"看个大概"的分界线。
