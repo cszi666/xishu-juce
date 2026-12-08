@@ -42,6 +42,10 @@ class BaseLLM:
     def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
         raise NotImplementedError
 
+    def describe_dataset(self, question: str, summary: str) -> LLMResult:
+        """解释"这份数据是什么"——不生成 SQL。"""
+        raise NotImplementedError
+
 
 # ---------------------------------------------------------------- live
 def _catalog_text(catalog: list[dict]) -> str:
@@ -124,6 +128,13 @@ class OpenAICompatibleLLM(BaseLLM):
             parts += ["", "上一次生成的 SQL 执行失败：", previous_sql,
                       f"错误信息：{error_note or '未知错误'}", "请修正后重新生成，只输出 SQL。"]
         return self._chat(SYSTEM_PROMPT, "\n".join(parts))
+
+    def describe_dataset(self, question: str, summary: str) -> LLMResult:
+        system = ("你是数据分析师。用户想了解这份数据的含义。"
+                  "请用 3–5 句中文说明：数据大致是什么业务场景、有哪些关键字段、可以做什么分析。"
+                  "只依据给出的字段信息，不要编造字段或数值。")
+        user = f"{summary}\\n\\n用户问题：{question}"
+        return self._chat(system, user)
 
     def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
         sample = json.dumps(rows[:10], ensure_ascii=False)
@@ -297,10 +308,24 @@ class MockLLM(BaseLLM):
                     f"FROM {qt} GROUP BY 1 ORDER BY 2 DESC LIMIT 30")
         return f"SELECT * FROM {qt} LIMIT 20"
 
+    # -- 数据概览 ---------------------------------------------------------
+    def describe_dataset(self, question: str, summary: str) -> LLMResult:
+        text = _template_describe(summary)
+        return LLMResult(text=text, prompt_tokens=30, completion_tokens=len(text) // 2)
+
     # -- 结论 -------------------------------------------------------------
     def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
         text = _template_explain(columns, rows)
         return LLMResult(text=text, prompt_tokens=20, completion_tokens=len(text) // 2)
+
+
+def _template_describe(summary: str) -> str:
+    """离线模式下的数据说明：直接复述结构，不编造业务含义。"""
+    return (
+        "这是一份结构化数据，摘要如下：\n"
+        + summary
+        + "\n可以尝试这样问：一共有多少行？按某个字段分组统计？某个数值字段的平均值或趋势？"
+    )
 
 
 def _template_explain(columns: list[str], rows: list[list]) -> str:

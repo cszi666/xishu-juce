@@ -20,6 +20,37 @@ from app.verify import verify
 
 Emit = Callable[[dict], None]
 
+OVERVIEW_PATTERNS = (
+    "代表什么", "是什么意思", "是什么数据", "数据概况", "数据说明",
+    "有哪些字段", "字段含义", "能分析什么", "可以分析什么", "介绍一下",
+)
+
+
+def is_overview_question(question: str) -> bool:
+    """判断是不是"这份数据是什么"这类元问题（不该走 NL2SQL）。"""
+    q = question.strip()
+    if any(p in q for p in OVERVIEW_PATTERNS):
+        return True
+    short_meta = ("这些数据", "这份数据", "这个数据", "这表")
+    return len(q) <= 18 and any(p in q for p in short_meta)
+
+
+def _dataset_summary(ds: dict, max_cols: int = 12) -> str:
+    lines = []
+    for table in ds["profile"].get("tables", []):
+        cols = table.get("columns", [])[:max_cols]
+        lines.append(f'表 {table["name"]}（{table["rows"]} 行，{len(table.get("columns", []))} 列）')
+        for col in cols:
+            bits = [f'  - {col["name"]} {col["type"]}']
+            if col.get("distinct") is not None:
+                bits.append(f'基数 {col["distinct"]}')
+            if col.get("null_ratio"):
+                bits.append(f'空值率 {col["null_ratio"]:.0%}')
+            if col.get("samples"):
+                bits.append("样例：" + "、".join(str(s) for s in col["samples"][:3]))
+            lines.append("，".join(bits))
+    return "\n".join(lines)
+
 
 class PipelineError(Exception):
     pass
@@ -75,6 +106,52 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
 
     allowed = [tb["name"] for tb in catalog]
     llm = get_llm()
+
+    # --- 数据概览模式：问"这些数据代表什么"时不生成 SQL，直接解释结构 ---
+    if is_overview_question(question):
+        record("profile", "识别为数据概览问题，跳过 SQL 生成")
+        summary = _dataset_summary(ds)
+        table = catalog[0]["name"]
+        try:
+            preview = execute(ds["db_path"], f'SELECT * FROM "{table}"')
+            columns = preview["columns"]
+            rows = preview["rows"][:8]
+        except (QueryError, QueryTimeout):
+            columns, rows = [], []
+
+        t2 = time.perf_counter()
+        try:
+            text = llm.describe_dataset(question, summary).text
+        except LLMError:
+            text = ""
+        if not text:
+            text = "这是一份结构化数据：\n" + summary
+        record("explain", "已生成数据说明", {}, int((time.perf_counter() - t2) * 1000))
+
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds["id"], question, "", "overview",
+                         latency_ms, tokens, 0.0, steps)
+        return {
+            "trace_id": trace_id,
+            "datasource_id": ds["id"],
+            "question": question,
+            "status": "overview",
+            "sql": "",
+            "columns": columns,
+            "rows": rows,
+            "row_count": len(rows),
+            "truncated": False,
+            "chart": None,
+            "explanation": text + f"\n\n（以上为前 {len(rows)} 行预览，共 {catalog[0]['rows']} 行）",
+            "latency_ms": latency_ms,
+            "tokens": tokens,
+            "cost_usd": 0.0,
+            "attempts": 0,
+            "verification": {"level": "ok", "findings": [],
+                             "summary_cn": "数据概览模式：未执行 SQL，不存在答错风险"},
+            "steps": steps,
+        }
 
     # --- 2..N 生成 + 校验 + 执行，失败则带着错误重试 --------------------
     sql: str | None = None
