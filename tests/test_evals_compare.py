@@ -1,0 +1,43 @@
+# -*- coding: utf-8 -*-
+"""评测判定的数值容差：避免"没四舍五入"或"小数/百分数"被误判为答错。"""
+from app.evals import same_result
+
+
+def res(cols, rows):
+    return {"columns": cols, "rows": rows}
+
+
+def test_rounding_difference_passes():
+    assert same_result(res(["平均金额"], [[106.9523]]), res(["平均金额"], [[106.95]]))
+
+
+def test_percent_vs_ratio_passes():
+    assert same_result(res(["占比"], [[0.2016]]), res(["占比"], [[20.16]]))
+    assert same_result(res(["占比"], [[20.16]]), res(["占比"], [[0.2016]]))
+
+
+def test_clearly_wrong_value_fails():
+    assert not same_result(res(["平均金额"], [[120.5]]), res(["平均金额"], [[106.95]]))
+
+
+def test_row_order_does_not_matter():
+    a = res(["区域", "金额"], [["华东", 100.0], ["华南", 200.0]])
+    b = res(["区域", "金额"], [["华南", 200.0], ["华东", 100.0]])
+    assert same_result(a, b)
+
+
+def test_column_count_must_match():
+    assert not same_result(res(["a"], [[1]]), res(["a", "b"], [[1, 2]]))
+
+
+def test_row_count_must_match():
+    assert not same_result(res(["a"], [[1], [2]]), res(["a"], [[1]]))
+
+
+def test_text_must_match():
+    assert not same_result(res(["区域"], [["华东"]]), res(["区域"], [["华南"]]))
+
+
+def test_none_and_numbers():
+    assert same_result(res(["a"], [[None]]), res(["a"], [[None]]))
+    assert not same_result(res(["a"], [[None]]), res(["a"], [[0]]))

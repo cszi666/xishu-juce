@@ -39,22 +39,44 @@ def load_cases(path: Path | None = None) -> list[dict]:
     return cases
 
 
-def _norm_cell(value: Any) -> Any:
-    if isinstance(value, float):
-        return round(value, 4)
-    if isinstance(value, bool):
-        return value
-    return value
+def _is_num(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _norm_rows(rows: list[list]) -> list[tuple]:
-    return sorted(tuple(_norm_cell(v) for v in row) for row in rows)
+def _cells_equal(a: Any, b: Any) -> bool:
+    """数值按 2 位小数 + 相对容差比较；"占比"允许小数与百分数互换。"""
+    if _is_num(a) and _is_num(b):
+        ka, kb = round(float(a), 2), round(float(b), 2)
+        if abs(ka - kb) <= max(0.011, 0.005 * abs(kb)):
+            return True
+        # 0.2016 vs 20.16：一边是比例、一边是百分数（用原始值比，避免先四舍五入失真）
+        fa, fb = float(a), float(b)
+        if abs(fa * 100 - fb) <= max(0.011, 0.005 * abs(fb)) and abs(fb) <= 100:
+            return True
+        if abs(fa - fb * 100) <= max(0.011, 0.005 * abs(fa)) and abs(fa) <= 100:
+            return True
+        return False
+    if a is None or b is None:
+        return a is b
+    return str(a).strip() == str(b).strip()
+
+
+def _sort_key(row: list) -> tuple:
+    return tuple((0, float(v)) if _is_num(v) else (1, str(v)) for v in row)
+
+
+def _norm_rows(rows: list[list]) -> list[list]:
+    return sorted(rows, key=_sort_key)
 
 
 def same_result(a: dict, b: dict) -> bool:
+    """执行等价：列数一致、按值排序后逐格相等（数值容差见 _cells_equal）。"""
     if len(a["columns"]) != len(b["columns"]):
         return False
-    return _norm_rows(a["rows"]) == _norm_rows(b["rows"])
+    ra, rb = _norm_rows(a["rows"]), _norm_rows(b["rows"])
+    if len(ra) != len(rb):
+        return False
+    return all(_cells_equal(x, y) for row_a, row_b in zip(ra, rb) for x, y in zip(row_a, row_b))
 
 
 def run_eval(run_id: str, ds: dict) -> None:
