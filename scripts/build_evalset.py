@@ -84,7 +84,7 @@ CASES: list[tuple[str, str, str, str]] = [
 
     # ---------------- 选课数据（courses） ----------------
     ("这张表一共有多少条记录", 'SELECT COUNT(*) FROM courses', "单表聚合", COURSES),
-    ("各年级的选课人数", 'SELECT 年级, COUNT(DISTINCT 学号) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
+    ("各年级实际选课的人数", 'SELECT 年级, COUNT(DISTINCT 学号) FROM courses WHERE 是否选课 = \'是\' GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
     ("各课程的平均成绩是多少", 'SELECT 课程, ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
     ("平均成绩是多少", 'SELECT ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses', "单表聚合", COURSES),
     ("平均学分是多少", 'SELECT ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses', "单表聚合", COURSES),

@@ -93,14 +93,33 @@ def _norm_rows(rows: list[list]) -> list[list]:
     return sorted(rows, key=_sort_key)
 
 
+def _project(data: dict, columns: list[str]) -> dict | None:
+    """按列名取子集：模型多返回几列不算错，只要标准答案要的列都在。"""
+    idx = []
+    for name in columns:
+        if name not in data["columns"]:
+            return None
+        idx.append(data["columns"].index(name))
+    return {"columns": list(columns), "rows": [[row[i] for i in idx] for row in data["rows"]]}
+
+
 def same_result(a: dict, b: dict) -> bool:
-    """执行等价：列数一致、按值排序后逐格相等（数值容差见 _cells_equal）。"""
-    if len(a["columns"]) != len(b["columns"]):
+    """执行等价：标准答案的列在结果里取值一致即算通过。
+
+    允许两种合理差异：① 模型多给了列（按列名取子集比较）；
+    ② 数值精度/比例与百分数/日期精度（见 _cells_equal）。
+    """
+    # b 是标准答案；把模型结果投影到标准答案的列上再比
+    if len(a["columns"]) == len(b["columns"]):
+        proj_a = a
+    else:
+        proj_a = _project(a, b["columns"])
+        if proj_a is None:
+            return False
+    rows_a, rows_b = _norm_rows(proj_a["rows"]), _norm_rows(b["rows"])
+    if len(rows_a) != len(rows_b):
         return False
-    ra, rb = _norm_rows(a["rows"]), _norm_rows(b["rows"])
-    if len(ra) != len(rb):
-        return False
-    return all(_cells_equal(x, y) for row_a, row_b in zip(ra, rb) for x, y in zip(row_a, row_b))
+    return all(_cells_equal(x, y) for row_a, row_b in zip(rows_a, rows_b) for x, y in zip(row_a, row_b))
 
 
 def run_eval(run_id: str, ds: dict) -> None:

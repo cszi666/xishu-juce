@@ -48,3 +48,19 @@ def test_date_precision_mismatch_counts_as_same():
     assert same_result(res(["月份"], [["2025/6"]]), res(["月份"], [["2025-06-01"]]))
     assert not same_result(res(["月份"], [["2025-06"]]), res(["月份"], [["2025-07"]]))
     assert not same_result(res(["月份"], [["2025-06"]]), res(["月份"], [["2026-06"]]))
+
+
+def test_extra_columns_still_pass():
+    """模型多返回一列不算错（按列名取标准答案的子集比较）。"""
+    assert same_result(res(["课程", "成绩", "年级"], [["A", 90.0, "大一"]]),
+                       res(["课程", "成绩"], [["A", 90.0]]))
+
+
+def test_missing_gold_column_fails():
+    """模型少了标准答案需要的列 → 不通过。"""
+    assert not same_result(res(["课程"], [["A"]]), res(["课程", "成绩"], [["A", 90.0]]))
+
+
+def test_same_count_different_names_ok():
+    """列数相同、只是列名不同，值一致视为通过（别名不影响结论）。"""
+    assert same_result(res(["金额合计"], [[100.0]]), res(["金额"], [[100.0]]))
