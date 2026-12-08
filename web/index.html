@@ -58,7 +58,7 @@ button{font:inherit;cursor:pointer}
 .source-empty,.trace-empty{font-size:12px;color:#9aa5b6;line-height:1.7;padding:6px 2px}
 .ds-card{position:relative;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 30px 10px 34px;transition:.15s;cursor:pointer}
 .ds-check{position:absolute;left:10px;top:11px;width:14px;height:14px;margin:0;accent-color:var(--brand);cursor:pointer;z-index:1}
-.ds-del{position:absolute;top:6px;right:6px;width:18px;height:18px;line-height:16px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#94a3b8;font-size:14px;cursor:pointer;opacity:0;transition:.15s}
+.ds-del{position:absolute;top:6px;right:6px;width:20px;height:20px;line-height:18px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#94a3b8;font-size:16px;cursor:pointer;opacity:.55;transition:.15s}
 .ds-card:hover .ds-del{opacity:1}
 .ds-del:hover{background:#fee2e2;border-color:#fecaca;color:#dc2626}
 .ds-card:hover{border-color:#c8d6ec;background:#fafcff}
@@ -66,6 +66,8 @@ button{font:inherit;cursor:pointer}
 .ds-name{font-size:13px;font-weight:600;display:flex;align-items:center;gap:5px;min-width:0}
 .ds-name-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-badge{flex:none;display:inline-block;padding:0 5px;border-radius:4px;background:#f1f5f9;color:#64748b;font-size:10px;font-weight:500;line-height:16px}
+.ds-rename{flex:none;border:none;background:transparent;color:#64748b;font-size:13px;line-height:1;padding:2px 4px;border-radius:4px;opacity:.5;cursor:pointer;transition:.15s}
+.ds-rename:hover{opacity:1;color:var(--brand);background:#eff6ff}
 .ds-sub{font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .left-foot{flex:none;border-top:1px solid var(--line);padding-top:12px}
 
@@ -468,7 +470,7 @@ async function loadHealth() {
     status.title = '模型：' + (data.model || '未知');
   } catch (err) { dot.className = 'dot off'; text.textContent = '未连接'; status.title = '健康检查失败：' + (err.message || '网络错误'); }
 }
-function isMergedSource(ds) { return !!(ds && ((Array.isArray(ds.members) && ds.members.length > 1) || /^合并[:：]/.test(String(ds.name || '')))); }
+function isMergedSource(ds) { return !!(ds && (ds._merged === true || (Array.isArray(ds.members) && ds.members.length > 1) || /^合并(?:\d+|[:：])/.test(String(ds.name || '')))); }
 async function deleteSource(id) {
   const ds = state.sources.find((s) => s.id === id);
   const name = (ds && ds.name) || id;
@@ -522,6 +524,8 @@ function toggleSourceCheck(id, checked) {
 async function mergeSources() {
   if (state.selected.length < 2) return;
   const ids = state.selected.slice(), btn = $('#mergeBtn');
+  const estimate = '合并' + (state.sources.filter((s) => isMergedSource(s)).length + 1);
+  if (!window.confirm(`将把选中的 ${ids.length} 份数据合并为一个新数据源「${estimate}」，原始数据源会保留。\n确定合并吗？`)) return;
   btn.disabled = true; btn.textContent = '合并中…';
   try {
     const data = await postJson('/api/datasources/combine', { ids });
@@ -543,6 +547,29 @@ async function mergeSources() {
     updateSourceTools();
   }
 }
+async function renameSource(id) {
+  const ds = state.sources.find((s) => s.id === id); if (!ds) return;
+  const input = window.prompt('重命名数据源', ds.name || id);
+  if (input === null) return;
+  const name = input.trim();
+  if (!name || name === (ds.name || id)) return;
+  if (name.length > 60) { addSystem('重命名失败：名称需为 1–60 个字符', 'error'); return; }
+  try {
+    const res = await apiFetch('/api/datasources/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+    let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
+    if (!res.ok) throw new Error(apiError(data, '重命名失败（HTTP ' + res.status + '）'));
+    const merged = isMergedSource(ds);
+    ds.name = (data && data.name) || name;
+    if (merged) ds._merged = true;
+    if (state.current && state.current.id === id) {
+      state.current.name = ds.name;
+      $('#currentDs').textContent = ds.name;
+      $('#sqlHint').textContent = '当前 SQL · ' + ds.name;
+    }
+    renderSources();
+    addSystem('已重命名为 ' + ds.name);
+  } catch (err) { addSystem('重命名失败：' + (err.message || '网络错误'), 'error'); }
+}
 function renderSources() {
   const valid = new Set(state.sources.map((s) => s.id));
   state.selected = state.selected.filter((id) => valid.has(id));
@@ -555,7 +582,7 @@ function renderSources() {
     const checked = state.selected.includes(ds.id) ? ' checked' : '';
     const badge = isMergedSource(ds) ? '<span class="ds-badge">合并</span>' : '';
     const names = (ds.tables || []).map((t) => t.name).filter(Boolean).join(', ') || '暂无表';
-    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><input class="ds-check" type="checkbox" data-check="${esc(ds.id)}"${checked} title="选择用于合并"><div class="ds-name"><span class="ds-name-text">${esc(ds.name || ds.id)}</span>${badge}</div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
+    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><input class="ds-check" type="checkbox" data-check="${esc(ds.id)}"${checked} title="选择用于合并"><div class="ds-name"><span class="ds-name-text">${esc(ds.name || ds.id)}</span>${badge}<button class="ds-rename" data-rename="${esc(ds.id)}" type="button" title="重命名">✎</button></div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
   }).join('');
 }
 /* ===== 3. 上传数据源（点击 / 拖拽） ===== */
@@ -1437,6 +1464,8 @@ function bindEvents() {
     const files = event.dataTransfer.files ? Array.from(event.dataTransfer.files) : []; if (files.length) uploadFiles(files);
   });
   $('#sourceList').addEventListener('click', (event) => {
+    const rename = event.target.closest('.ds-rename');
+    if (rename) { event.stopPropagation(); renameSource(rename.dataset.rename); return; }
     const check = event.target.closest('.ds-check');
     if (check) { event.stopPropagation(); toggleSourceCheck(check.dataset.check, check.checked); return; }
     const del = event.target.closest('.ds-del');

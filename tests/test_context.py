@@ -114,3 +114,18 @@ def test_acknowledgement_is_polite(ds):
     assert answer["status"] == "clarify"
     assert "收到" in answer["explanation"]
     assert answer["cost_usd"] == 0.0
+
+
+def test_axis_question_explains_last_chart(ds):
+    first = run_pipeline(ds, "各区域的金额")
+    spec = first.get("chart") or {}
+    answer = run_pipeline(ds, "横纵坐标分别表示什么")
+    assert answer["status"] == "clarify"
+    assert "横轴" in answer["explanation"] and "纵轴" in answer["explanation"]
+    assert spec.get("x") in answer["explanation"]
+
+
+def test_axis_question_without_chart(ds):
+    answer = run_pipeline(ds, "横轴是什么意思")
+    assert answer["status"] == "clarify"
+    assert "还没有生成过图表" in answer["explanation"]

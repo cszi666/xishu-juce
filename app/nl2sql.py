@@ -457,6 +457,32 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
             "effective_question": question,
         }
 
+    # 问坐标轴含义：用最近一次图表的结构解释
+    if is_axis_question(q):
+        spec = _LAST_CHART.get(ds_id)
+        trace_id = store.new_id("tr")
+        if spec:
+            y = "、".join(spec.get("y") or [])
+            kind = {"bar": "柱状图", "line": "折线图", "pie": "饼图"}.get(spec.get("type"), "图表")
+            text = (f"最近这张{kind}：横轴（X）是「{spec.get('x')}」，表示分类/时间；"
+                    f"纵轴（Y）是「{y}」，表示统计出来的数值。"
+                    f"比如「{spec.get('x')}」里的每一类，对应纵轴上一个数值。")
+        else:
+            text = "还没有生成过图表。可以先问一个分组问题（例如「各区域的金额」），出图后我再解释每个轴代表什么。"
+        store.save_trace(trace_id, ds_id, question, "", "clarify", 0,
+                         {"prompt": 0, "completion": 0}, 0.0,
+                         [{"stage": "clarify", "message": "解释坐标轴含义", "duration_ms": 0}])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "clarify", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None, "explanation": text,
+            "suggestions": _suggestions(ds), "latency_ms": 0,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "澄清模式：未执行 SQL"},
+            "steps": [{"stage": "clarify", "message": "解释坐标轴", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 只是应答（OK/好的）：礼貌确认并引导
     if is_acknowledgement(q):
         suggestions = _suggestions(ds)
@@ -572,6 +598,9 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     answer["effective_question"] = standalone
     answer["status"] = answer.get("status") or "ok"
 
+    if answer.get("chart"):
+        _LAST_CHART[ds_id] = answer["chart"]
+
     if answer["status"] in {"ok", "suspect"}:
         _HISTORY[ds_id] = (history + [{
             "question": standalone,
@@ -590,9 +619,11 @@ def reset_context(ds_id: str | None = None) -> None:
     if ds_id is None:
         _HISTORY.clear()
         _PENDING.clear()
+        _LAST_CHART.clear()
     else:
         _HISTORY.pop(ds_id, None)
         _PENDING.pop(ds_id, None)
+        _LAST_CHART.pop(ds_id, None)
 
 def _is_gibberish(text: str) -> bool:
     """没有汉字也没有字母数字（例如 "????????"）就当作无效输入。"""
@@ -651,3 +682,12 @@ def is_acknowledgement(question: str) -> bool:
     """用户只是在确认/应答（如 OK），不需要跑分析。"""
     q = question.strip().strip("!。.!~ ").lower()
     return q in ACK_WORDS
+
+_LAST_CHART: dict[str, dict] = {}
+
+AXIS_WORDS = ("横坐标", "纵坐标", "横轴", "纵轴", "坐标轴", "x 轴", "y 轴", "x轴", "y轴")
+
+
+def is_axis_question(question: str) -> bool:
+    q = question.strip().lower()
+    return any(w.lower() in q for w in AXIS_WORDS)
