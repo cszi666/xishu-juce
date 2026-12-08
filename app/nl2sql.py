@@ -416,7 +416,7 @@ def _is_followup(question: str) -> bool:
     q = question.strip()
     if len(q) > 24:
         return False
-    return any(m in q for m in ("那", "这个", "这表", "改成", "换成", "加上", "再来", "呢", "都行", "可以吗"))
+    return any(m in q for m in ("那", "这个", "这表", "改成", "换成", "加上", "再来", "呢", "都行", "可以吗", "能否", "原来表", "刚才"))
 
 
 def _rewrite(history: list[dict], question: str) -> str | None:
@@ -469,7 +469,9 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     # "那用柱状图呢"这类：沿用上一轮的问题，只换图表类型
     chart_ask = next((w for w in ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图",
                                   "图像", "图表", "可视化", "画出来") if w in q), None)
-    if history and chart_ask and (q.startswith(("那", "这", "把", "将", "改成", "换成", "用")) or len(q) <= 12):
+    refers_prev = any(k in q for k in ("原来表", "原来的表", "这张表", "该表", "上面的", "刚才", "上一张"))
+    if history and chart_ask and (q.startswith(("那", "这", "把", "将", "改成", "换成", "用", "能否", "可以"))
+                                  or len(q) <= 12 or refers_prev):
         concrete = ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图")
         suffix = chart_ask if chart_ask in concrete else "合适的图表"
         standalone = f"{history[-1]['question']}，用{suffix}展示"

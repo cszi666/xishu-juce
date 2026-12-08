@@ -68,3 +68,11 @@ def test_gibberish_input_gets_friendly_clarify(ds):
     assert "没看懂" in answer["explanation"]
     assert answer["suggestions"]
     assert answer["cost_usd"] == 0.0
+
+
+def test_chart_followup_with_polite_phrasing(ds):
+    """“能否在原来表中用总金额字段制作一个柱状图？”应沿用上一轮口径出图。"""
+    run_pipeline(ds, "总金额多少")
+    answer = run_pipeline(ds, "能否在原来表中用总金额字段制作一个柱状图？")
+    assert answer["status"] in {"ok", "suspect"}
+    assert (answer.get("chart") or {}).get("type") == "bar"
