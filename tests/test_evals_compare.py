@@ -41,3 +41,10 @@ def test_text_must_match():
 def test_none_and_numbers():
     assert same_result(res(["a"], [[None]]), res(["a"], [[None]]))
     assert not same_result(res(["a"], [[None]]), res(["a"], [[0]]))
+
+
+def test_date_precision_mismatch_counts_as_same():
+    assert same_result(res(["月份"], [["2025-06"]]), res(["月份"], [["2025-06-01"]]))
+    assert same_result(res(["月份"], [["2025/6"]]), res(["月份"], [["2025-06-01"]]))
+    assert not same_result(res(["月份"], [["2025-06"]]), res(["月份"], [["2025-07"]]))
+    assert not same_result(res(["月份"], [["2025-06"]]), res(["月份"], [["2026-06"]]))

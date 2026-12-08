@@ -456,6 +456,23 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
             "effective_question": question,
         }
 
+    # 预测类问题：说明边界 + 给可做的事
+    if is_forecast_question(q):
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds_id, question, "", "clarify", 0,
+                         {"prompt": 0, "completion": 0}, 0.0,
+                         [{"stage": "clarify", "message": "预测类问题，转为说明边界", "duration_ms": 0}])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "clarify", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None, "explanation": FORECAST_TIP,
+            "suggestions": _suggestions(ds), "latency_ms": 0,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "澄清模式：未执行 SQL"},
+            "steps": [{"stage": "clarify", "message": "预测类问题", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 跨数据源对比：说明边界，给出可行做法
     if is_cross_dataset(q):
         trace_id = store.new_id("tr")
@@ -588,3 +605,18 @@ def is_cross_dataset(question: str) -> bool:
 CROSS_TIP = ("我一次只能分析一个数据源，没法直接比较两个上传文件。"
              "有两种做法：① 分别上传后在左侧切换，各自看结论；"
              "② 把两张表合成一个 CSV（加一列「来源」标明出处）再上传，就能按来源分组对比。")
+
+FORECAST_PATTERNS = (
+    "接下来", "未来", "会往哪", "会走向", "预测", "走势会", "下一步会", "以后会",
+)
+
+
+def is_forecast_question(question: str) -> bool:
+    """问"接下来会怎样"：不能预测未来，要说明能做什么（历史趋势/外推）。"""
+    q = question.strip()
+    return any(p in q for p in FORECAST_PATTERNS)
+
+
+FORECAST_TIP = ("我不预测未来——只能说清楚历史数据长什么样。"
+                "可以做两类事：① 看历史趋势（按月/按天聚合）；"
+                "② 在「统计分析」里用线性回归做简单外推（会给拟合区间，不是预言）。")

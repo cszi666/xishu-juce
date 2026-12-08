@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -58,7 +59,30 @@ def _cells_equal(a: Any, b: Any) -> bool:
         return False
     if a is None or b is None:
         return a is b
-    return str(a).strip() == str(b).strip()
+    sa, sb = str(a).strip(), str(b).strip()
+    if sa == sb:
+        return True
+    # 日期只差"精度"（2025-06 vs 2025-06-01）或分隔符，视为一致
+    pa, pb = _date_parts(sa), _date_parts(sb)
+    if pa and pb:
+        if pa[:2] != pb[:2]:
+            return False
+        if pa[2] is None or pb[2] is None:
+            return True          # 一边只到月，视为一致
+        return pa[2] == pb[2]
+    return False
+
+
+_DATE_RE = re.compile(r"^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?(?:[ T](\d{1,2}):(\d{2}))?")
+
+
+def _date_parts(text: str) -> tuple | None:
+    """把日期字符串拆成可比较的层级：年、月、日（缺的层级当作通配）。"""
+    m = _DATE_RE.match(text)
+    if not m:
+        return None
+    year, month, day = m.group(1), m.group(2), m.group(3)
+    return (year, int(month), int(day) if day else None)
 
 
 def _sort_key(row: list) -> tuple:

@@ -100,3 +100,10 @@ def test_generic_chart_followup(ds):
     answer = run_pipeline(ds, "能用图来表示而非表吗？")
     assert answer["status"] in {"ok", "suspect"}
     assert (answer.get("chart") or {}).get("type")
+
+
+def test_forecast_question_explains_boundary(ds):
+    answer = run_pipeline(ds, "接下来这个数据会往哪里走？")
+    assert answer["status"] == "clarify"
+    assert "不预测未来" in answer["explanation"]
+    assert answer["suggestions"]
