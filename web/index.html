@@ -51,9 +51,9 @@ button{font:inherit;cursor:pointer}
 .section-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:var(--muted);letter-spacing:.5px}
 .source-tools{display:flex;align-items:center;gap:6px;margin-left:auto}
 .selected-count{font-size:11px;color:var(--brand);white-space:nowrap}
-.merge-btn{padding:2px 8px;font-size:11px}
-.merge-btn:disabled{opacity:.5;cursor:not-allowed}
-.merge-btn:not(:disabled){color:var(--brand);border-color:#c8d6ec;background:var(--brand-weak)}
+.merge-btn,.join-btn{padding:2px 8px;font-size:11px}
+.merge-btn:disabled,.join-btn:disabled{opacity:.5;cursor:not-allowed}
+.merge-btn:not(:disabled),.join-btn:not(:disabled){color:var(--brand);border-color:#c8d6ec;background:var(--brand-weak)}
 .source-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
 .source-empty,.trace-empty{font-size:12px;color:#9aa5b6;line-height:1.7;padding:6px 2px}
 .ds-card{position:relative;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 30px 10px 34px;transition:.15s;cursor:pointer}
@@ -269,7 +269,7 @@ body.auth-pending .login-overlay{display:flex}
       <div class="drop-title">拖拽 CSV / Parquet 到这里</div>
       <div class="drop-sub" id="dropHint">或点击上方按钮选择文件</div>
     </div>
-    <div class="section-head"><span>数据源 <span id="sourceCount">0</span></span><span class="source-tools"><span class="selected-count" id="selectedCount" hidden>已选 0</span><button class="mini-btn merge-btn" id="mergeBtn" type="button" hidden disabled title="至少选两份数据">合并分析</button></span></div>
+    <div class="section-head"><span>数据源 <span id="sourceCount">0</span></span><span class="source-tools"><span class="selected-count" id="selectedCount" hidden>已选 0</span><button class="mini-btn join-btn" id="joinBtn" type="button" hidden title="关联选中的两个数据源">关联分析</button><button class="mini-btn merge-btn" id="mergeBtn" type="button" hidden disabled title="至少选两份数据">合并分析</button></span></div>
     <div class="source-list" id="sourceList"></div>
     <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button><button class="btn ghost wide" id="statsBtn" type="button">统计分析</button><button class="btn ghost wide" id="adminBtn" type="button">管理后台</button></div>
     <input type="file" id="fileInput" accept=".csv,.parquet" multiple hidden>
@@ -391,7 +391,8 @@ function apiError(data, fallback) {
   return fallback;
 }
 /* ===== 图表统一默认项：axis/shadow tooltip、图例、长类目 dataZoom ===== */
-function applyChartDefaults(option, categoryCount, isPie) {
+function applyChartDefaults(option, categoryCount, isPie, isMap) {
+  if (isMap) return option;
   const series = Array.isArray(option.series) ? option.series : [];
   const tip = option.tooltip || {};
   option.tooltip = isPie ? { ...tip, trigger: 'item', confine: true } : { ...tip, trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true };
@@ -476,7 +477,8 @@ async function loadHealth() {
     status.title = '模型：' + (data.model || '未知');
   } catch (err) { dot.className = 'dot off'; text.textContent = '未连接'; status.title = '健康检查失败：' + (err.message || '网络错误'); }
 }
-function isMergedSource(ds) { return !!(ds && (ds._merged === true || (Array.isArray(ds.members) && ds.members.length > 1) || /^合并(?:\d+|[:：])/.test(String(ds.name || '')))); }
+function isJoinedSource(ds) { return !!(ds && (ds._joined === true || ds.on || /^关联\d+/.test(String(ds.name || '')))); }
+function isMergedSource(ds) { return !!(ds && !isJoinedSource(ds) && (ds._merged === true || (Array.isArray(ds.members) && ds.members.length > 1) || /^合并(?:\d+|[:：])/.test(String(ds.name || '')))); }
 async function deleteSource(id) {
   const ds = state.sources.find((s) => s.id === id);
   const name = (ds && ds.name) || id;
@@ -513,12 +515,13 @@ function resetHeader() {
   $('#sqlHint').textContent = '当前 SQL';
 }
 function updateSourceTools() {
-  const n = state.selected.length, count = $('#selectedCount'), btn = $('#mergeBtn');
+  const n = state.selected.length, count = $('#selectedCount'), btn = $('#mergeBtn'), join = $('#joinBtn');
   if (!count || !btn) return;
   count.textContent = '已选 ' + n;
   count.hidden = n === 0; btn.hidden = n === 0;
   btn.disabled = n < 2;
   btn.title = n < 2 ? '至少选两份数据' : '合并选中的数据源';
+  if (join) { join.hidden = n !== 2; join.disabled = n !== 2; }
 }
 function toggleSourceCheck(id, checked) {
   if (checked) {
@@ -553,6 +556,40 @@ async function mergeSources() {
     updateSourceTools();
   }
 }
+async function joinSources() {
+  if (state.selected.length !== 2) return;
+  const [leftId, rightId] = state.selected.slice(), btn = $('#joinBtn');
+  btn.disabled = true; btn.textContent = '关联中…';
+  try {
+    const res = await apiFetch('/api/datasources/join/suggest?left_id=' + encodeURIComponent(leftId) + '&right_id=' + encodeURIComponent(rightId));
+    let sug = null; try { sug = await res.json(); } catch (_) { /* 忽略 */ }
+    if (!res.ok) throw new Error(apiError(sug, 'HTTP ' + res.status));
+    const cands = Array.isArray(sug && sug.candidates) ? sug.candidates : [], c = cands[0];
+    let leftKey, rightKey;
+    if (c) {
+      leftKey = c.left_key || c.key; rightKey = c.right_key || c.key;
+      const lt = sug.left_table || '左表', rt = sug.right_table || '右表', estimate = '关联' + (state.sources.filter((s) => isJoinedSource(s)).length + 1);
+      if (!window.confirm(`按「${c.key}」把 ${lt} 与 ${rt} 关联成一张表？\n关联后会生成一个新的「${estimate}」数据源，原数据源保留。`)) return;
+    } else {
+      const input = window.prompt('输入关联键（左键,右键；同名只填一个即可）');
+      if (input === null || !input.trim()) return;
+      const parts = input.trim().split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+      if (!parts.length) return;
+      leftKey = parts[0]; rightKey = parts[1] || parts[0];
+    }
+    const data = await postJson('/api/datasources/join/run', { left_id: leftId, right_id: rightId, left_key: leftKey, right_key: rightKey });
+    if (!data || !data.id) throw new Error('关联结果格式不正确');
+    const ds = { id: data.id, name: data.name || '关联数据源', tables: Array.isArray(data.tables) ? data.tables : [], members: [leftId, rightId], on: data.on || null, _joined: true };
+    state.selected = [];
+    let refreshErr = null; try { await loadSources(ds.id); } catch (err) { refreshErr = err; }
+    const existing = state.sources.find((s) => s.id === ds.id);
+    if (existing) { existing._joined = true; if (!existing.on) existing.on = ds.on; } else state.sources.push(ds);
+    renderSources(); selectSource(ds.id);
+    if (refreshErr) addSystem('关联成功，但刷新数据源列表失败：' + (refreshErr.message || '网络错误'), 'error');
+    addSystem('已生成关联数据源，可直接跨表提问');
+  } catch (err) { addSystem('关联失败：' + (err.message || '网络错误'), 'error'); }
+  finally { btn.textContent = '关联分析'; updateSourceTools(); }
+}
 async function renameSource(id) {
   const ds = state.sources.find((s) => s.id === id); if (!ds) return;
   const input = window.prompt('重命名数据源', ds.name || id);
@@ -564,9 +601,10 @@ async function renameSource(id) {
     const res = await apiFetch('/api/datasources/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
     let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
     if (!res.ok) throw new Error(apiError(data, '重命名失败（HTTP ' + res.status + '）'));
-    const merged = isMergedSource(ds);
+    const merged = isMergedSource(ds), joined = isJoinedSource(ds);
     ds.name = (data && data.name) || name;
     if (merged) ds._merged = true;
+    if (joined) ds._joined = true;
     if (state.current && state.current.id === id) {
       state.current.name = ds.name;
       $('#currentDs').textContent = ds.name;
@@ -588,7 +626,7 @@ function renderSources() {
     const checked = state.selected.includes(ds.id) ? ' checked' : '';
     const badge = isMergedSource(ds) ? '<span class="ds-badge">合并</span>' : '';
     const names = (ds.tables || []).map((t) => t.name).filter(Boolean).join(', ') || '暂无表';
-    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><input class="ds-check" type="checkbox" data-check="${esc(ds.id)}"${checked} title="选择用于合并"><div class="ds-name"><span class="ds-name-text">${esc(ds.name || ds.id)}</span>${badge}<button class="ds-rename" data-rename="${esc(ds.id)}" type="button" title="重命名">✎</button></div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
+    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><input class="ds-check" type="checkbox" data-check="${esc(ds.id)}"${checked} title="选择用于合并或关联"><div class="ds-name"><span class="ds-name-text">${esc(ds.name || ds.id)}</span>${badge}<button class="ds-rename" data-rename="${esc(ds.id)}" type="button" title="重命名">✎</button></div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
   }).join('');
 }
 /* ===== 3. 上传数据源（点击 / 拖拽） ===== */
@@ -785,12 +823,18 @@ function renderResult(msg) {
   wrap.innerHTML = tools + chartHtml + buildTable(data) + metricsBar(msg);
   if (!hasChart) return;
   const box = wrap.querySelector('.chart-box');
-  requestAnimationFrame(() => {
+  requestAnimationFrame(async () => {
+    let mapFallback = false;
     try {
-      const option = buildChartOption(spec, data.columns, data.rows);
-      if (!option) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表字段不完整，已降级为表格')); return; }
+      let option;
+      if (spec.type === 'map') {
+        try { await loadChinaMap(); option = buildMapOption(spec, data.columns, data.rows); if (!option) throw new Error('map-empty'); }
+        catch (_) { mapFallback = true; option = buildChartOption({ ...spec, type: 'bar' }, data.columns, data.rows); }
+      } else option = buildChartOption(spec, data.columns, data.rows);
+      if (!option) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', mapFallback ? '地图数据加载失败，已降级为柱状图' : '图表字段不完整，已降级为表格')); return; }
       const chart = echarts.init(box); chart.setOption(option); msg._chart = chart; state.charts.push(chart);
-    } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', '图表渲染失败，已降级为表格')); }
+      if (mapFallback) box.closest('.chart-card').insertAdjacentElement('afterend', h('div', 'chart-fallback', '地图数据加载失败，已降级为柱状图'));
+    } catch (_) { box.closest('.chart-card').replaceWith(h('div', 'chart-fallback', mapFallback ? '地图数据加载失败，已降级为柱状图' : '图表渲染失败，已降级为表格')); }
   });
 }
 
@@ -812,6 +856,29 @@ function buildChartOption(spec, columns, rows) {
   return applyChartDefaults(option, categories.length);
 }
 
+let chinaMapPromise = null;
+function loadChinaMap() {
+  if (!chinaMapPromise) chinaMapPromise = fetch('/static/vendor/china.json').then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); }).then((geo) => { echarts.registerMap('china', geo); return geo; }).catch((err) => { chinaMapPromise = null; throw err; });
+  return chinaMapPromise;
+}
+function normalizeProvince(name) {
+  const n = String(name == null ? '' : name).trim(), map = { 北京: '北京市', 天津: '天津市', 上海: '上海市', 重庆: '重庆市', 内蒙古: '内蒙古自治区', 广西: '广西壮族自治区', 西藏: '西藏自治区', 宁夏: '宁夏回族自治区', 新疆: '新疆维吾尔自治区', 香港: '香港特别行政区', 澳门: '澳门特别行政区', 台湾: '台湾省' };
+  if (!n) return n;
+  return map[n] || (/(省|自治区|特别行政区|市)$/.test(n) ? n : n + '省');
+}
+function buildMapOption(spec, columns, rows) {
+  const xi = columns.indexOf(spec.x), yi = columns.indexOf((spec.y || [])[0]);
+  if (xi < 0 || yi < 0) return null;
+  const data = rows.map((row) => { const name = normalizeProvince(row && row[xi]); const raw = row ? row[yi] : null; return { name, value: raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw) }; }).filter((d) => d.name);
+  const nums = data.map((d) => d.value).filter((v) => Number.isFinite(v));
+  let min = nums.length ? Math.min(...nums) : 0, max = nums.length ? Math.max(...nums) : 1;
+  if (max === min) max = min + 1;
+  return applyChartDefaults({
+    tooltip: { trigger: 'item', formatter: (p) => p.name + '：' + (p.value ?? '无数据') },
+    visualMap: { type: 'continuous', min, max, calculable: true, left: 12, bottom: 12, text: ['高', '低'], inRange: { color: ['#dbeafe', '#2563eb'] } },
+    series: [{ type: 'map', map: 'china', roam: false, label: { show: false }, emphasis: { label: { show: true } }, data }]
+  }, 0, false, true);
+}
 function sortedRows(data) {
   const cols = data.columns || [], rows = data.rows || [], sort = data._sort;
   if (!sort || !Number.isInteger(sort.index) || sort.index < 0 || sort.index >= cols.length) return rows;
@@ -1392,8 +1459,8 @@ function renderAdminTab() {
 }
 /* ===== 使用说明（后台管理内置文档） ===== */
 const HELP_STATUS = [
-  { name: 'R1 数据分析', state: '达成', detail: '接入/结构理解/问数/概览/追问/相对时间；多表 JOIN 未实现' },
-  { name: 'R2 数据可视化', state: '达成', detail: '图表推荐与切换、排序、CSV/PNG 导出、缩放；地图未实现' },
+  { name: 'R1 数据分析', state: '达成', detail: '接入/结构理解/问数/概览/追问/相对时间；支持跨数据源关联' },
+  { name: 'R2 数据可视化', state: '达成', detail: '图表推荐与切换、排序、CSV/PNG 导出、缩放；支持中国地图' },
   { name: 'R3 统计模拟', state: '达成', detail: '12 个方法，含非参数检验、Bootstrap、蒙特卡洛、功效分析' },
   { name: 'R4 非功能', state: '达成', detail: '登录鉴权、限流、只读护栏、可离线、云端部署、可追溯、可评测' },
 ];
@@ -1416,8 +1483,8 @@ const HELP_SECTIONS = [
     steps: ['点击卡片切换当前分析对象',
             '点名称后的 ✎ 重命名',
             '点右上角 × 删除（会连同数据库文件一起删，不可恢复）',
-            '勾选多个卡片 → 点「合并分析」，把多份数据合成一个新数据源「合并1、合并2…」'],
-    tips: ['合并是快照，原数据源更新后需要重新合并', '合并数据源可以再被勾选合并', '合并后可以跨表提问，例如「各城市的订单金额合计」会自动按 客户号 关联两张表'] },
+            '勾选多个卡片 → 点「合并分析」合成新数据源；勾选恰好 2 个 → 点「关联分析」生成关联数据源'],
+    tips: ['合并是快照，原数据源更新后需要重新合并', '合并数据源可以再被勾选合并', '勾选恰好 2 个可做关联分析，生成「关联1、关联2…」数据源'] },
 
   { title: '④ 自然语言问数', desc: '用中文直接提问，系统生成 SQL、执行、出图，并自检结果。',
     steps: ['在输入框输入问题，例如「各区域的金额」「每月订单量的趋势」',
@@ -1472,10 +1539,50 @@ const HELP_SECTIONS = [
   { title: '⑫ 能力边界（答辩时会被问）', desc: '系统明确知道自己做不到什么，并会如实说明。',
     steps: ['不预测未来：问“接下来会怎样”会说明只能看历史趋势',
             '不改数据：问“修改表中数据”会说明这是只读分析系统',
-            '不做跨数据源对比：会建议合并成一个文件再分析',
-            '不支持地图可视化与多表 JOIN（后续工作）'],
+            '跨数据源关联需先勾选恰好两个数据源并确认关联键',
+            '地图仅支持中国省级行政区，暂不支持世界地图'],
     tips: ['“宁可说不知道，也不编数字”是这套系统的设计原则'] },
+
+  { title: '⑬ 跨数据源关联分析', desc: '两份数据不在一个文件里，可以按共同字段关联成一张宽表。',
+    steps: ['勾选恰好两个数据源（例如订单表与客户表）',
+            '点「关联分析」，系统自动找同名字段（如 客户号）并询问是否按它关联',
+            '没有同名键时按提示输入「左键,右键」；同名只填一个即可',
+            '确认后生成「关联1」数据源，可直接问跨表问题，例如「各城市的订单金额合计」'],
+    tips: ['关联表里右表字段带 r_ 前缀（如 r_城市），避免同名覆盖',
+           '关联是快照，原表更新后需重新关联',
+           '「合并」= 多表放一个库里各问各的；「关联」= 合成一张宽表算跨表指标'] },
+
+  { title: '⑭ 地图可视化', desc: '按省份的数据可以直接着色到中国地图上。',
+    steps: ['数据含省级名称（简称全称均可：上海 / 上海市 / 广东省）',
+            '问「各省份的金额」「按省份统计订单数」，系统自动识别并出地图',
+            '也可以直接说「用地图展示各直辖市金额」',
+            '颜色深浅表示数值大小，悬停显示具体数值'],
+    tips: ['地图数据随应用内置（/vendor/china.json），不依赖境外服务',
+           '「华东/华南」这类大区不会触发地图，仍用柱状图'] },
 ];
+
+const FRAMEWORK_DOC = {
+  layers: [
+    ['前端', '单文件 index.html（原生 JS + ECharts 5.5.1 本地内置，不使用前端框架）'],
+    ['接口层', 'FastAPI 0.135.3 + Pydantic v2；业务接口统一 /api/*，问答走 SSE 流式返回'],
+    ['编排层', 'nl2sql.py：检索表 → 生成 SQL → 只读护栏 → 执行 → 结果验证 → 纠错(≤2) → 中文结论 → 图表推荐'],
+    ['护栏层', 'guard.py：sqlglot 解析 AST，只允许单条 SELECT/WITH，函数白名单 + 表名白名单'],
+    ['验证层', 'verify.py：空结果、量级异常、口径缺失、趋势一致性、JOIN 膨胀提示'],
+    ['统计层', 'stats.py：描述统计、t/方差/卡方/Mann-Whitney/Wilcoxon、相关、回归、Bootstrap、蒙特卡洛、功效、QQ'],
+    ['模型层', 'llm.py：live（OpenAI 兼容，DeepSeek deepseek-flash）/ mock（离线规则引擎）双实现'],
+    ['存储层', 'DuckDB（每个数据源一个库，分析用）+ MySQL 8（元数据、问答轨迹、评测记录）'],
+  ],
+  env: [
+    ['服务器', '阿里云 ECS 2 核 4 GiB，Ubuntu 22.04，Docker 29.1 + Compose 2.40'],
+    ['容器', 'app（uvicorn）+ mysql:8.0 + nginx:1.27-alpine（反向代理，SSE 关闭缓冲）'],
+    ['开发环境', 'Windows 11 + Python 3.12.13 虚拟环境'],
+    ['Python 依赖', 'duckdb 2.0.1、sqlglot 30.38.0、numpy 2.0.1、pandas 3.0.2、scipy 1.17.1、statsmodels 0.14.6、PyMySQL 1.2.4、uvicorn 0.44.0'],
+    ['模型服务', 'DeepSeek 开放平台 deepseek-flash（OpenAI 兼容 /chat/completions）'],
+    ['可视化', 'ECharts 5.5.1（/vendor/echarts.min.js）、中国省级 GeoJSON（阿里云 DataV，/vendor/china.json）'],
+    ['工程工具', 'Git + GitHub、pytest（167 项测试）、Docker Compose、Nginx'],
+  ],
+  flow: '上传 CSV/Parquet → DuckDB 建表并剖析结构 → 元数据写入 MySQL → 提问 → LLM 生成 SQL → AST 只读校验 → DuckDB 执行 → 结果验证 → LLM 生成中文结论 → 推荐图表 → 前端渲染；每一步同时写入轨迹，管理后台可查',
+};
 
 function renderAdminHelp() {
   const statusHtml = HELP_STATUS.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.state)}</td><td>${esc(s.detail)}</td></tr>`).join('');
@@ -1484,11 +1591,18 @@ function renderAdminHelp() {
     const tips = (sec.tips || []).map((t) => `<div class="help-tip">提示：${esc(t)}</div>`).join('');
     return `<div class="help-card"><div class="help-title">${esc(sec.title)}</div><div class="help-desc">${esc(sec.desc)}</div><ol class="help-steps">${steps}</ol>${tips}</div>`;
   }).join('');
+  const layerRows = FRAMEWORK_DOC.layers.map(([n, d]) => `<tr><td>${esc(n)}</td><td>${esc(d)}</td></tr>`).join('');
+  const envRows = FRAMEWORK_DOC.env.map(([n, d]) => `<tr><td>${esc(n)}</td><td>${esc(d)}</td></tr>`).join('');
   $('#adminBody').innerHTML = `
     <div class="eval-section-title">功能完成度</div>
     <table class="eval-table"><thead><tr><th>需求组</th><th>状态</th><th>说明</th></tr></thead><tbody>${statusHtml}</tbody></table>
     <div class="eval-section-title" style="margin-top:18px">各项功能与用法</div>
-    ${cards}`;
+    ${cards}
+    <div class="eval-section-title" style="margin-top:22px">项目框架（分层）</div>
+    <table class="eval-table"><thead><tr><th>层次</th><th>实现</th></tr></thead><tbody>${layerRows}</tbody></table>
+    <div class="eval-section-title" style="margin-top:18px">运行环境与工具</div>
+    <table class="eval-table"><thead><tr><th>项</th><th>说明</th></tr></thead><tbody>${envRows}</tbody></table>
+    <div class="help-card" style="margin-top:14px"><div class="help-title">一次问答的完整链路</div><div class="help-desc">${esc(FRAMEWORK_DOC.flow)}</div></div>`;
 }
 
 function adminTime(v) {
@@ -1612,6 +1726,7 @@ function bindEvents() {
     const card = event.target.closest('.ds-card'); if (card) selectSource(card.dataset.id);
   });
   $('#mergeBtn').addEventListener('click', mergeSources);
+  $('#joinBtn').addEventListener('click', joinSources);
   $$('.tab').forEach((tab) => tab.addEventListener('click', () => activateTab(tab.dataset.tab)));
   $('#rightCollapse').addEventListener('click', collapseRight);
   $('#railExpand').addEventListener('click', expandRight);
