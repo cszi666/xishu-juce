@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Callable
 
@@ -618,7 +619,10 @@ def is_cross_dataset(question: str) -> bool:
     q = question.strip()
     if ".csv" in q.lower() or ".parquet" in q.lower():
         return any(k in q for k in ("区别", "对比", "差异", "和", "与", "比"))
-    return any(k in q for k in ("另一个数据源", "其他数据源", "另一张表", "不同的数据源"))
+    if any(k in q for k in ("另一个数据源", "其他数据源", "另一张表", "不同的数据源")):
+        return True
+    # "和 t8 的区别"：提到另一个像文件名的标识（含数字或下划线）
+    return bool(re.search(r"[和与]\s*[A-Za-z][\w.\-]{0,30}\s*的?\s*(区别|差异|对比)", q))
 
 
 CROSS_TIP = ("我一次只能分析一个数据源，没法直接比较两个上传文件。"
