@@ -46,6 +46,10 @@ class BaseLLM:
         """解释"这份数据是什么"——不生成 SQL。"""
         raise NotImplementedError
 
+    def rewrite_question(self, history: list[dict], question: str) -> LLMResult:
+        """把追问（"那总金额呢""都行"）改写成能独立回答的问句。"""
+        raise NotImplementedError
+
 
 # ---------------------------------------------------------------- live
 def _catalog_text(catalog: list[dict]) -> str:
@@ -77,8 +81,8 @@ SYSTEM_PROMPT = """你是一个严谨的数据分析助手，把中文问题翻�
    绝对不要改用别的字段硬凑答案。
 9. 用户说"近 30 天 / 最近一周 / 本月 / 上个月"这类相对时间时，用
    `>= current_date - INTERVAL 30 DAY` 之类的写法，不要编造具体日期。
-10. 如果问题过于笼统（例如"做个数据分析""分析一下"），只输出一行
-    __CLARIFY__:你想看哪方面的分析？（例如：总量、分组对比、时间趋势）"""
+10. 用户说"横坐标是 A、纵坐标是 B"时：A 当分组字段、B 当度量字段，生成聚合查询；
+    如果 A 或 B 不是真实列名，挑最接近的列并在结果里说明改用了哪个。"""
 
 FEW_SHOT = """示例：
 表 orders（约 1200 行）
@@ -142,6 +146,14 @@ class OpenAICompatibleLLM(BaseLLM):
                   "只依据给出的字段信息，不要编造字段或数值。")
         user = f"{summary}\\n\\n用户问题：{question}"
         return self._chat(system, user)
+
+    def rewrite_question(self, history: list[dict], question: str) -> LLMResult:
+        """把追问改写成可独立回答的问句（保留上一轮口径）。"""
+        system = ("把用户的最新追问改写成一句完整、可独立回答的数据分析问题。"
+                  "保留上一轮的口径与字段，只补全省略的部分。"
+                  "只输出改写后的问句本身，不要解释、不要加引号。")
+        ctx = "\n".join(f"上一轮问：{h.get('question', '')}" for h in history[-3:])
+        return self._chat(system, f"{ctx}\n\n最新追问：{question}")
 
     def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
         sample = json.dumps(rows[:10], ensure_ascii=False)
@@ -322,6 +334,10 @@ class MockLLM(BaseLLM):
                     f'ROUND(SUM(CAST("{num["name"]}" AS DOUBLE)), 2) AS "合计" '
                     f"FROM {qt} GROUP BY 1 ORDER BY 2 DESC LIMIT 30")
         return f"SELECT * FROM {qt} LIMIT 20"
+
+    # -- 追问改写（离线模式不猜，原样返回）---------------------------------
+    def rewrite_question(self, history: list[dict], question: str) -> LLMResult:
+        return LLMResult(text=question, prompt_tokens=0, completion_tokens=0)
 
     # -- 数据概览 ---------------------------------------------------------
     def describe_dataset(self, question: str, summary: str) -> LLMResult:

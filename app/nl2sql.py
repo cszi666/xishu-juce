@@ -124,7 +124,7 @@ def select_tables(profile: dict, question: str) -> list[dict]:
     return picked or ranked[: s.max_tables_in_prompt]
 
 
-def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
+def _run_impl(ds: dict, question: str, emit: Emit | None = None) -> dict:
     emit = emit or (lambda _evt: None)
     s = get_settings()
     started = time.perf_counter()
@@ -393,3 +393,76 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
         "verification": verdict,
         "steps": steps,
     }
+
+# ---------------------------------------------------------------- 会话上下文
+# 每个数据源记住最近几轮问答，用来理解"那总金额呢""都行"这类追问。
+_HISTORY: dict[str, list[dict]] = {}
+_PENDING: dict[str, list[str]] = {}
+_HISTORY_MAX = 3
+_ACCEPT_WORDS = {"都行", "随便", "都可以", "你决定", "看你的", "都行吧", "行", "好"}
+
+
+def _is_followup(question: str) -> bool:
+    """短句 + 指代/追加词，才当作追问去改写，避免把正常问题改坏。"""
+    q = question.strip()
+    if len(q) > 24:
+        return False
+    return any(m in q for m in ("那", "这个", "这表", "改成", "换成", "加上", "再来", "呢", "都行", "可以吗"))
+
+
+def _rewrite(history: list[dict], question: str) -> str | None:
+    try:
+        text = get_llm().rewrite_question(history[-3:], question).text.strip()
+    except Exception:  # noqa: BLE001
+        return None
+    if not text or len(text) > 120:
+        return None
+    return text
+
+
+def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
+    """入口：澄清的后续答复、追问改写、历史记录都在这一层处理。"""
+    emit = emit or (lambda _evt: None)
+    ds_id = ds["id"]
+    q = question.strip()
+
+    # 上一轮是澄清，用户回"都行" —— 直接采用第一个建议
+    pending = _PENDING.get(ds_id) or []
+    if pending and q in _ACCEPT_WORDS:
+        q = pending[0]
+        emit({"event": "stage", "stage": "clarify", "message": f"按建议继续：{q}", "data": {}})
+
+    history = _HISTORY.get(ds_id) or []
+    standalone = q
+    if history and _is_followup(q) and not is_overview_question(q):
+        rewritten = _rewrite(history, q)
+        if rewritten and rewritten != q:
+            standalone = rewritten
+            emit({"event": "stage", "stage": "rewrite", "message": f"结合上文改写：{standalone}", "data": {}})
+
+    answer = _run_impl(ds, standalone, emit)
+    answer["question"] = question          # 回显用户原话
+    answer["effective_question"] = standalone
+    answer["status"] = answer.get("status") or "ok"
+
+    if answer["status"] in {"ok", "suspect"}:
+        _HISTORY[ds_id] = (history + [{
+            "question": standalone,
+            "sql": answer.get("sql") or "",
+            "columns": answer.get("columns") or [],
+        }])[-_HISTORY_MAX:]
+        _PENDING.pop(ds_id, None)
+    elif answer["status"] == "clarify":
+        _PENDING[ds_id] = list(answer.get("suggestions") or [])
+
+    return answer
+
+
+def reset_context(ds_id: str | None = None) -> None:
+    """测试或切换数据源时清空上下文。"""
+    if ds_id is None:
+        _HISTORY.clear()
+        _PENDING.clear()
+    else:
+        _HISTORY.pop(ds_id, None)
+        _PENDING.pop(ds_id, None)

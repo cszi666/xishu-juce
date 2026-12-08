@@ -1,0 +1,62 @@
+# -*- coding: utf-8 -*-
+"""会话上下文：澄清后的"都行"、追问改写、历史记录。"""
+import pytest
+
+from app import store
+from app.duck import ingest
+from app.nl2sql import _HISTORY, _PENDING, reset_context, run_pipeline
+
+CSV = """区域,渠道,金额
+华东,线上直营,100
+华南,线下门店,200
+华北,线上直营,300
+华东,分销,400
+"""
+
+
+@pytest.fixture(scope="module")
+def ds():
+    db_path, profile = ingest("ctx_sales.csv", CSV.encode("utf-8"))
+    return store.add_datasource("ctx_sales.csv", "ctx_sales.csv", db_path, profile)
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    reset_context()
+    yield
+    reset_context()
+
+
+def test_clarify_then_accept_runs_first_suggestion(ds):
+    """"做个数据分析"→澄清；回"都行"应直接按建议执行，而不是再问一次。"""
+    first = run_pipeline(ds, "做个数据分析")
+    assert first["status"] == "clarify"
+    assert first["suggestions"]
+
+    second = run_pipeline(ds, "都行")
+    assert second["status"] != "clarify"
+    assert second["effective_question"] == first["suggestions"][0]
+
+
+def test_history_recorded_after_success(ds):
+    run_pipeline(ds, "各区域的金额合计")
+    hist = _HISTORY.get(ds["id"]) or []
+    assert hist and hist[-1]["sql"]
+
+
+def test_clarify_stores_pending(ds):
+    run_pipeline(ds, "做个数据分析")
+    assert _PENDING.get(ds["id"])
+
+
+def test_followup_keeps_original_question_in_trace(ds):
+    answer = run_pipeline(ds, "各区域的金额合计")
+    assert answer["question"] == "各区域的金额合计"
+    assert answer["effective_question"] == "各区域的金额合计"
+
+
+def test_overview_question_not_rewritten(ds):
+    run_pipeline(ds, "各区域的金额合计")
+    answer = run_pipeline(ds, "这些数据代表什么")
+    assert answer["status"] == "overview"
+    assert answer["effective_question"] == "这些数据代表什么"

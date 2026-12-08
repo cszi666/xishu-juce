@@ -1,44 +1,42 @@
 #!/usr/bin/env bash
 # 后台监视器：每 30 秒抓一次最近轨迹，只记新增的那些，写进 /var/log/sqlens-watch.log
-# 用 setsid nohup 启动，退出用 pkill -f watch-traces
+# 启动：setsid nohup bash /opt/xishujuce/deploy/watch-traces.sh >/dev/null 2>&1 < /dev/null &
+# 停止：kill $(cat /tmp/sqlens-watch.pid)
 set -uo pipefail
 
 BASE=http://127.0.0.1
 ENV=/opt/xishujuce/deploy/.env.prod
 LOG=/var/log/sqlens-watch.log
-STATE=/tmp/sqlens-watch.state
+
+echo $$ > /tmp/sqlens-watch.pid
+touch "$LOG"
+echo "# $(date '+%F %T') watch start pid=$$" >> "$LOG"
 
 TOKEN=$(grep '^SQLENS_API_TOKEN=' "$ENV" | cut -d= -f2)
 AUTH="Authorization: Bearer $TOKEN"
 
-echo $$ > /tmp/sqlens-watch.pid
-touch "$LOG"
-echo "# $(date '+%F %T') watch start" >> "$LOG"
-
-last=""
-[ -f "$STATE" ] && last=$(cat "$STATE")
-
 while true; do
-  body=$(curl -s --max-time 20 -H "$AUTH" \
-    "$BASE/api/admin/overview?limit=30&days=1" 2>/dev/null)
+  body=$(curl -s --max-time 20 -H "$AUTH" "$BASE/api/admin/overview?limit=40&days=1" 2>/dev/null)
+  printf '%s' "$body" > /tmp/_watch_body.json
 
-  echo "$body" | python3 -c '
-import sys, json, datetime
+  python3 - <<'PY' > /tmp/_watch_now.txt 2>/dev/null
+import json, datetime
 try:
-    d = json.load(sys.stdin)
+    d = json.load(open('/tmp/_watch_body.json'))
 except Exception:
-    sys.exit(0)
-for r in reversed(d.get("recent") or []):
-    ts = datetime.datetime.fromtimestamp(int(r["created_at"])).strftime("%H:%M:%S")
-    q = (r.get("question") or "").replace("\n", " ")[:60]
-    print(f'{ts}\t{r["trace_id"]}\t{r.get("status")}\t{r.get("latency_ms")}\t{q}')
-' 2>/dev/null > /tmp/_watch_now.txt
+    raise SystemExit
+for r in reversed(d.get('recent') or []):
+    ts = datetime.datetime.fromtimestamp(int(r['created_at'])).strftime('%H:%M:%S')
+    q = (r.get('question') or '').replace('\n', ' ')[:60]
+    print(ts, r['trace_id'], r.get('status'), r.get('latency_ms'), q, sep='\t')
+PY
 
   while IFS= read -r line; do
     tid=$(printf '%s' "$line" | cut -f2)
     [ -z "$tid" ] && continue
-    grep -qF "$tid" "$LOG" && continue
-    printf '%s\n' "$line" >> "$LOG"
+    if ! grep -qF "$tid" "$LOG"; then
+      printf '%s\n' "$line" >> "$LOG"
+    fi
   done < /tmp/_watch_now.txt
 
   sleep 30
