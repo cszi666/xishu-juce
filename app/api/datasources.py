@@ -111,7 +111,7 @@ def combine(req: CombineReq) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=f"合并失败：{exc}") from exc
 
-    name = req.name or ("合并：" + " + ".join(d["name"] for d in entries))
+    name = (req.name or "").strip() or store.next_merge_name()
     ds = store.add_datasource(name=name, filename="(合并)", db_path=db_path, profile=profile)
     return {
         "id": ds["id"],
@@ -119,3 +119,17 @@ def combine(req: CombineReq) -> dict:
         "tables": [{"name": t["name"], "rows": t["rows"]} for t in profile["tables"]],
         "members": req.ids,
     }
+
+class RenameReq(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+@router.patch("/datasources/{ds_id}")
+def rename_datasource(ds_id: str, req: RenameReq) -> dict:
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="名称不能为空")
+    if not store.rename_datasource(ds_id, name):
+        raise HTTPException(status_code=404, detail="数据源不存在")
+    ds = store.get_datasource(ds_id)
+    return {"ok": True, "id": ds_id, "name": ds["name"] if ds else name}

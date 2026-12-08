@@ -371,3 +371,21 @@ def count_traces() -> int:
 
 def count_eval_runs() -> int:
     return int(_rows("SELECT COUNT(*) AS c FROM eval_run")[0]["c"])
+
+def rename_datasource(ds_id: str, name: str) -> bool:
+    """只改显示名，不动数据文件。"""
+    if not _one("SELECT id FROM datasource WHERE id=?", (ds_id,)):
+        return False
+    _write("UPDATE datasource SET name=? WHERE id=?", (name, ds_id))
+    return True
+
+
+def next_merge_name() -> str:
+    """合并数据源的默认名：合并1、合并2……取现有最大序号 +1。"""
+    rows = _rows("SELECT name FROM datasource WHERE name LIKE '合并%'")
+    used = []
+    for row in rows:
+        tail = str(row.get("name") or "")[2:]
+        if tail.isdigit():
+            used.append(int(tail))
+    return f"合并{(max(used) + 1) if used else 1}"

@@ -59,3 +59,33 @@ def test_combine_same_table_names_do_not_clash():
     data = client.post("/api/datasources/combine", json={"ids": [a, b]}).json()
     names = [t["name"] for t in data["tables"]]
     assert len(names) == 2 and len(set(names)) == 2, names
+
+
+def test_rename_datasource():
+    ds_id = _upload("rename_me.csv", A)
+    resp = client.patch(f"/api/datasources/{ds_id}", json={"name": "我的销售数据"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["name"] == "我的销售数据"
+    assert client.get(f"/api/datasources/{ds_id}").json()["name"] == "我的销售数据"
+
+
+def test_rename_rejects_blank():
+    ds_id = _upload("rename_blank.csv", A)
+    assert client.patch(f"/api/datasources/{ds_id}", json={"name": "   "}).status_code == 422
+
+
+def test_rename_missing_source():
+    assert client.patch("/api/datasources/ds_nope", json={"name": "x"}).status_code == 404
+
+
+def test_merge_default_names_increment():
+    from app import store
+
+    a = _upload("merge_n1.csv", A)
+    b = _upload("merge_n2.csv", B)
+    first = client.post("/api/datasources/combine", json={"ids": [a, b]}).json()["name"]
+    second = client.post("/api/datasources/combine", json={"ids": [a, b]}).json()["name"]
+    assert first.startswith("合并") and second.startswith("合并")
+    assert first != second
+    n1 = int(first[2:]); n2 = int(second[2:])
+    assert n2 == n1 + 1
