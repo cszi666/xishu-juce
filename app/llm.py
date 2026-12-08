@@ -39,7 +39,8 @@ class BaseLLM:
                      previous_sql: str | None = None) -> LLMResult:
         raise NotImplementedError
 
-    def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
+    def explain(self, question: str, columns: list[str], rows: list[list],
+                chart_hint: str = "") -> LLMResult:
         raise NotImplementedError
 
     def describe_dataset(self, question: str, summary: str) -> LLMResult:
@@ -169,7 +170,8 @@ class OpenAICompatibleLLM(BaseLLM):
                   "不要重复公式，不要编造 summary 里没有的数字。")
         return self._chat(system, f"统计结果：{summary}")
 
-    def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
+    def explain(self, question: str, columns: list[str], rows: list[list],
+                chart_hint: str = "") -> LLMResult:
         sample = json.dumps(rows[:10], ensure_ascii=False)
         user = (f"问题：{question}\n列名：{columns}\n前若干行结果：{sample}\n"
                 "请用一句中文（不超过 60 字）概括这个结果说明了什么，不要输出 SQL。")
@@ -365,7 +367,8 @@ class MockLLM(BaseLLM):
         return LLMResult(text=text, prompt_tokens=30, completion_tokens=len(text) // 2)
 
     # -- 结论 -------------------------------------------------------------
-    def explain(self, question: str, columns: list[str], rows: list[list]) -> LLMResult:
+    def explain(self, question: str, columns: list[str], rows: list[list],
+                chart_hint: str = "") -> LLMResult:
         text = _template_explain(columns, rows)
         return LLMResult(text=text, prompt_tokens=20, completion_tokens=len(text) // 2)
 

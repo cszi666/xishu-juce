@@ -368,7 +368,9 @@ def _run_impl(ds: dict, question: str, emit: Emit | None = None) -> dict:
     # --- 结论 ------------------------------------------------------------
     t = time.perf_counter()
     try:
-        explanation = llm.explain(question, result["columns"], result["rows"]).text
+        _pref = detect_preference(question)
+        _hint = {"map": "中国地图", "pie": "饼图", "bar": "柱状图", "line": "折线图"}.get(_pref or "", "")
+        explanation = llm.explain(question, result["columns"], result["rows"], chart_hint=_hint).text
     except Exception:  # 结论失败不影响主流程
         explanation = ""
     tokens["prompt"] += 0
