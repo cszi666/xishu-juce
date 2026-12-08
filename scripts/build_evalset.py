@@ -83,14 +83,14 @@ CASES: list[tuple[str, str, str, str]] = [
     ("各区域的订单金额总和与平均值", 'SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2), ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", SALES),
 
     # ---------------- 选课数据（courses） ----------------
-    ("一共有多少条选课记录", 'SELECT COUNT(*) FROM courses', "单表聚合", COURSES),
-    ("各年级的选课人数", 'SELECT 年级, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
+    ("这张表一共有多少条记录", 'SELECT COUNT(*) FROM courses', "单表聚合", COURSES),
+    ("各年级的选课人数", 'SELECT 年级, COUNT(DISTINCT 学号) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
     ("各课程的平均成绩是多少", 'SELECT 课程, ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
     ("平均成绩是多少", 'SELECT ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses', "单表聚合", COURSES),
     ("平均学分是多少", 'SELECT ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses', "单表聚合", COURSES),
     ("实际选课的人数有多少", 'SELECT COUNT(*) FROM courses WHERE 是否选课 = \'是\'', "条件过滤", COURSES),
     ("各年级的平均学分", 'SELECT 年级, ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50', "分组聚合", COURSES),
-    ("成绩最高的 5 条记录", 'SELECT 学号, 课程, CAST(成绩 AS DOUBLE) FROM courses ORDER BY 3 DESC LIMIT 5', "排名", COURSES),
+    ("成绩最高的 5 个课程及分数", 'SELECT 课程, CAST(成绩 AS DOUBLE) FROM courses ORDER BY 2 DESC LIMIT 5', "排名", COURSES),
 ]
 
 

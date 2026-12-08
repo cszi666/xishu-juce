@@ -50,11 +50,11 @@
 {"question": "销售金额超过 1000 的订单有多少", "gold_sql": "SELECT COUNT(*) FROM sales WHERE CAST(金额 AS DOUBLE) > 1000", "group": "条件过滤", "dataset": "sales"}
 {"question": "数量最多的前 3 个品类", "gold_sql": "SELECT 品类, ROUND(SUM(CAST(数量 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 3", "group": "排名", "dataset": "sales"}
 {"question": "各区域的订单金额总和与平均值", "gold_sql": "SELECT 区域, ROUND(SUM(CAST(金额 AS DOUBLE)), 2), ROUND(AVG(CAST(金额 AS DOUBLE)), 2) FROM sales GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "sales"}
-{"question": "一共有多少条选课记录", "gold_sql": "SELECT COUNT(*) FROM courses", "group": "单表聚合", "dataset": "courses"}
-{"question": "各年级的选课人数", "gold_sql": "SELECT 年级, COUNT(*) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
+{"question": "这张表一共有多少条记录", "gold_sql": "SELECT COUNT(*) FROM courses", "group": "单表聚合", "dataset": "courses"}
+{"question": "各年级的选课人数", "gold_sql": "SELECT 年级, COUNT(DISTINCT 学号) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
 {"question": "各课程的平均成绩是多少", "gold_sql": "SELECT 课程, ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
 {"question": "平均成绩是多少", "gold_sql": "SELECT ROUND(AVG(CAST(成绩 AS DOUBLE)), 2) FROM courses", "group": "单表聚合", "dataset": "courses"}
 {"question": "平均学分是多少", "gold_sql": "SELECT ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses", "group": "单表聚合", "dataset": "courses"}
 {"question": "实际选课的人数有多少", "gold_sql": "SELECT COUNT(*) FROM courses WHERE 是否选课 = '是'", "group": "条件过滤", "dataset": "courses"}
 {"question": "各年级的平均学分", "gold_sql": "SELECT 年级, ROUND(AVG(CAST(学分 AS DOUBLE)), 2) FROM courses GROUP BY 1 ORDER BY 2 DESC LIMIT 50", "group": "分组聚合", "dataset": "courses"}
-{"question": "成绩最高的 5 条记录", "gold_sql": "SELECT 学号, 课程, CAST(成绩 AS DOUBLE) FROM courses ORDER BY 3 DESC LIMIT 5", "group": "排名", "dataset": "courses"}
+{"question": "成绩最高的 5 个课程及分数", "gold_sql": "SELECT 课程, CAST(成绩 AS DOUBLE) FROM courses ORDER BY 2 DESC LIMIT 5", "group": "排名", "dataset": "courses"}
