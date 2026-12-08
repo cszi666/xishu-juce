@@ -49,7 +49,9 @@ def _apply_preference(spec: dict | None, preferred: str | None, rows: list[list]
     if not spec or not preferred:
         return spec
     if preferred == "map":
-        if spec.get("x") and len(spec.get("y") or []) == 1:
+        # 用户点名要地图：多指标时只保留第一个（地图一个色阶只能表达一个值）
+        if spec.get("x") and spec.get("y"):
+            spec["y"] = spec["y"][:1]
             spec["type"] = "map"
         return spec
     if preferred == "pie":

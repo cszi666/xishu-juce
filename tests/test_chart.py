@@ -82,3 +82,9 @@ def test_pipeline_city_question_returns_map():
     reset_context()
     answer = run_pipeline(ds, "各城市的金额")
     assert (answer.get("chart") or {}).get("type") == "map", answer.get("chart")
+
+
+def test_map_preference_keeps_first_metric_only():
+    spec = recommend(["城市", "金额", "订单数"], [["广州", 1.0, 2], ["深圳", 2.0, 3]], "各城市", preferred="map")
+    assert spec["type"] == "map"
+    assert spec["y"] == ["金额"]
