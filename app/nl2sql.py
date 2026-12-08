@@ -436,9 +436,12 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     standalone = q
 
     # "那用柱状图呢"这类：沿用上一轮的问题，只换图表类型
-    chart_ask = next((w for w in ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图") if w in q), None)
+    chart_ask = next((w for w in ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图",
+                                  "图像", "图表", "可视化", "画出来") if w in q), None)
     if history and chart_ask and (q.startswith(("那", "这", "把", "将", "改成", "换成", "用")) or len(q) <= 12):
-        standalone = f"{history[-1]['question']}，用{chart_ask}展示"
+        concrete = ("柱状图", "柱形图", "条形图", "折线图", "饼图", "散点图")
+        suffix = chart_ask if chart_ask in concrete else "合适的图表"
+        standalone = f"{history[-1]['question']}，用{suffix}展示"
         emit({"event": "stage", "stage": "rewrite",
               "message": f"沿用上一轮口径：{standalone}", "data": {}})
     elif history and _is_followup(q) and not is_overview_question(q):

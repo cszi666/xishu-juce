@@ -58,10 +58,12 @@ def _missing_field(names: list[str], question: str, sql_l: str) -> str | None:
         if len(name) < 2:
             continue
         hit = name in question
-        # 长列名取前两个字做族名时，必须带"的"才算引用：
-        # "每个客户的客单价" → 引用客户编号；"多少条订单" → 订单只是量词，不算引用。
-        if not hit and len(name) >= 4 and (name[:2] + "的") in question:
-            hit = True
+        # 长列名取前两个字做族名时，必须是"每个X / 各X / 按X"这种分组口吻才算引用：
+        # "每个客户的客单价" → 引用客户编号；"单笔订单的最低金额" → 订单只是普通名词。
+        if not hit and len(name) >= 4:
+            head = name[:2]
+            if any(f"{p}{head}" in question for p in ("每个", "各", "按")):
+                hit = True
         if not hit or name.lower() in sql_l:
             continue
         is_count_q = any(w in question for w in _COUNT_Q)
