@@ -426,6 +426,28 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     ds_id = ds["id"]
     q = question.strip()
 
+    # 乱码/纯符号输入：直接说没看懂，别浪费一次模型调用
+    if _is_gibberish(q):
+        suggestions = _suggestions(ds)
+        hint = "；".join(suggestions) if suggestions else "例如：一共有多少行数据？"
+        latency_ms = 0
+        trace_id = store.new_id("tr")
+        store.save_trace(trace_id, ds_id, question, "", "clarify", latency_ms,
+                         {"prompt": 0, "completion": 0}, 0.0, [
+                             {"stage": "clarify", "message": "输入无法识别，提示重新描述", "duration_ms": 0}
+                         ])
+        return {
+            "trace_id": trace_id, "datasource_id": ds_id, "question": question,
+            "status": "clarify", "sql": "", "columns": [], "rows": [], "row_count": 0,
+            "truncated": False, "chart": None,
+            "explanation": f"没看懂这句话，能换个说法吗？比如：{hint}",
+            "suggestions": suggestions, "latency_ms": latency_ms,
+            "tokens": {"prompt": 0, "completion": 0}, "cost_usd": 0.0, "attempts": 0,
+            "verification": {"level": "ok", "findings": [], "summary_cn": "澄清模式：未执行 SQL"},
+            "steps": [{"stage": "clarify", "message": "输入无法识别", "duration_ms": 0}],
+            "effective_question": question,
+        }
+
     # 上一轮是澄清，用户回"都行" —— 直接采用第一个建议
     pending = _PENDING.get(ds_id) or []
     if pending and q in _ACCEPT_WORDS:
@@ -482,3 +504,12 @@ def reset_context(ds_id: str | None = None) -> None:
     else:
         _HISTORY.pop(ds_id, None)
         _PENDING.pop(ds_id, None)
+
+def _is_gibberish(text: str) -> bool:
+    """没有汉字也没有字母数字（例如 "????????"）就当作无效输入。"""
+    if not text:
+        return True
+    meaningful = sum(1 for ch in text if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+    if meaningful == 0:
+        return True
+    return len(text) >= 3 and meaningful / len(text) < 0.3

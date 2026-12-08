@@ -60,3 +60,11 @@ def test_overview_question_not_rewritten(ds):
     answer = run_pipeline(ds, "这些数据代表什么")
     assert answer["status"] == "overview"
     assert answer["effective_question"] == "这些数据代表什么"
+
+
+def test_gibberish_input_gets_friendly_clarify(ds):
+    answer = run_pipeline(ds, "????????")
+    assert answer["status"] == "clarify"
+    assert "没看懂" in answer["explanation"]
+    assert answer["suggestions"]
+    assert answer["cost_usd"] == 0.0
