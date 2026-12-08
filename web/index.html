@@ -119,6 +119,9 @@ button{font:inherit;cursor:pointer}
 .table-scroll{max-height:300px;overflow:auto}
 .result-table{width:100%;border-collapse:collapse;font-size:13px}
 .result-table th{position:sticky;top:0;background:#f7f9fc;text-align:left;font-weight:600;color:#475569;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+.result-table th.sortable{cursor:pointer;user-select:none}
+.result-table th.sortable:hover{color:var(--brand)}
+.result-tools{display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px}
 .result-table td{padding:7px 12px;border-bottom:1px solid #f0f3f8;white-space:nowrap;color:#334155}
 .result-table td.num{text-align:right;font-variant-numeric:tabular-nums}
 .table-foot{font-size:11.5px;color:var(--muted);padding:7px 12px;background:#fbfcfe;border-top:1px solid #f0f3f8}
@@ -155,6 +158,31 @@ button{font:inherit;cursor:pointer}
 .stats-hint.warn{color:var(--red)}
 .stats-summary{border:1px solid #d9e6ff;border-left:4px solid var(--brand);background:var(--brand-weak);border-radius:9px;padding:12px 14px;font-size:13.5px;color:#1e3a8a;line-height:1.7;margin-bottom:14px}
 .stats-warn{border:1px solid #fde68a;background:#fffbeb;border-radius:9px;padding:9px 12px;margin-bottom:14px;font-size:12.5px;color:#92400e;line-height:1.7}
+
+/* ===== 管理后台 ===== */
+.admin-overlay{position:fixed;inset:0;background:var(--bg);z-index:60;display:none}
+.admin-overlay.open{display:flex}
+.admin-side{width:190px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:6px}
+.admin-brand{font-size:17px;font-weight:700;padding:0 8px 12px;color:#1f2937}
+.admin-tab{border:none;background:transparent;text-align:left;padding:9px 10px;border-radius:8px;font-size:13px;color:#64748b}
+.admin-tab:hover{background:#f5f8ff;color:var(--brand)}
+.admin-tab.active{background:var(--brand-weak);color:var(--brand);font-weight:600}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+.admin-head{height:60px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;background:var(--panel);border-bottom:1px solid var(--line)}
+.admin-head h2{margin:0;font-size:16px}
+.admin-head-actions{display:flex;gap:8px;align-items:center}
+.admin-body{flex:1;min-height:0;overflow:auto;padding:20px 22px 28px}
+.admin-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
+.admin-split{display:flex;gap:8px;font-size:15px;font-weight:600}
+.admin-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600}
+.admin-badge.ok{background:#ecfdf3;color:#16a34a}
+.admin-badge.suspect{background:#fff7ed;color:#d97706}
+.admin-badge.failed{background:#fef2f2;color:#dc2626}
+.admin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.admin-select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px;background:#fff;color:var(--text)}
+.admin-row{cursor:pointer}
+.admin-row:hover td{background:#f8fbff}
+.admin-steps{padding:10px 12px;background:#fbfcff}
 
 /* ===== 登录层 ===== */
 body.auth-pending .app{display:none}
@@ -228,7 +256,7 @@ body.auth-pending .login-overlay{display:flex}
     </div>
     <div class="section-head">数据源 <span id="sourceCount">0</span></div>
     <div class="source-list" id="sourceList"></div>
-    <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button><button class="btn ghost wide" id="statsBtn" type="button">统计分析</button></div>
+    <div class="left-foot"><button class="btn ghost wide" id="evalBtn" type="button">评测报告</button><button class="btn ghost wide" id="statsBtn" type="button">统计分析</button><button class="btn ghost wide" id="adminBtn" type="button">管理后台</button></div>
     <input type="file" id="fileInput" accept=".csv,.parquet" hidden>
   </aside>
 
@@ -300,6 +328,21 @@ body.auth-pending .login-overlay{display:flex}
   </aside>
 </div>
 
+<!-- ===== 管理后台 ===== -->
+<div class="admin-overlay" id="adminModal">
+  <aside class="admin-side">
+    <div class="admin-brand">管理后台</div>
+    <button class="admin-tab active" data-atab="overview" type="button">概览</button>
+    <button class="admin-tab" data-atab="records" type="button">问答记录</button>
+    <button class="admin-tab" data-atab="sources" type="button">数据源</button>
+    <button class="admin-tab" data-atab="eval" type="button">评测</button>
+  </aside>
+  <main class="admin-main">
+    <div class="admin-head"><h2 id="adminTitle">概览</h2><div class="admin-head-actions"><button class="btn ghost" id="adminRefresh" type="button">刷新</button><button class="icon-btn" id="adminClose" type="button" title="关闭">×</button></div></div>
+    <div class="admin-body" id="adminBody"></div>
+  </main>
+</div>
+
 <!-- ===== 评测报告模态框 ===== -->
 <div class="modal" id="evalModal" role="dialog" aria-modal="true" aria-labelledby="evalTitle">
   <div class="modal-card">
@@ -323,6 +366,15 @@ const tableRows = (ds) => (ds.tables || []).reduce((sum, t) => sum + (Number(t.r
 function fmtCell(value) {
   if (value === null || value === undefined || value === '') return '—';
   return typeof value === 'number' ? (Number.isInteger(value) ? value.toLocaleString('zh-CN') : (Math.round(value * 1000) / 1000).toLocaleString('zh-CN')) : String(value);
+}
+/* ===== 图表统一默认项：axis/shadow tooltip、图例、长类目 dataZoom ===== */
+function applyChartDefaults(option, categoryCount, isPie) {
+  const series = Array.isArray(option.series) ? option.series : [];
+  const tip = option.tooltip || {};
+  option.tooltip = isPie ? { ...tip, trigger: 'item', confine: true } : { ...tip, trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true };
+  if (series.length > 1) option.legend = { show: true, bottom: 0, textStyle: { fontSize: 11, color: '#7a8699' }, ...(option.legend || {}) };
+  if (!isPie && categoryCount > 15) { option.dataZoom = [{ type: 'inside' }, { type: 'slider', height: 14 }]; if (option.grid) option.grid = { ...option.grid, bottom: 34 }; }
+  return option;
 }
 /* ===== 1. 全局状态 ===== */
 const state = { sources: [], current: null, conversationId: null, lastResultMsg: null, streaming: false, streamDone: false, trace: [], lastStageAt: 0, currentSql: '', charts: [], pinned: true, uploading: false, evalTimer: null, evalPolls: 0, appReady: false };
@@ -601,7 +653,8 @@ function renderResult(msg) {
   const chartHtml = !spec ? '' : (hasChart
     ? `<div class="chart-card"><div class="chart-title">${esc(spec.title || '结果图表')}</div><div class="chart-box"></div></div>`
     : '<div class="chart-fallback">图表库未加载，已降级为表格</div>');
-  wrap.innerHTML = chartHtml + buildTable(data) + metricsBar(msg);
+  const tools = `<div class="result-tools"><button class="mini-btn" data-act="export-csv" type="button">导出 CSV</button>${hasChart ? '<button class="mini-btn" data-act="export-png" type="button">导出 PNG</button>' : ''}</div>`;
+  wrap.innerHTML = tools + chartHtml + buildTable(data) + metricsBar(msg);
   if (!hasChart) return;
   const box = wrap.querySelector('.chart-box');
   requestAnimationFrame(() => {

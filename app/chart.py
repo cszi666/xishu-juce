@@ -22,7 +22,42 @@ def _is_date_like(values: list) -> bool:
     return False
 
 
-def recommend(columns: list[str], rows: list[list], question: str = "") -> dict | None:
+CHART_WORDS = (
+    ("bar", ("柱状图", "柱形图", "条形图", "柱子")),
+    ("line", ("折线图", "折线", "趋势线", "曲线图")),
+    ("pie", ("饼图", "饼状图", "扇形图")),
+)
+
+
+def detect_preference(question: str) -> str | None:
+    """从问题里识别用户点名的图表类型。"""
+    for ctype, words in CHART_WORDS:
+        if any(w in question for w in words):
+            return ctype
+    return None
+
+
+def recommend(columns: list[str], rows: list[list], question: str = "",
+              preferred: str | None = None) -> dict | None:
+    """默认按结果形状推荐；用户点名了图表类型就优先满足。"""
+    spec = _recommend_default(columns, rows, question)
+    return _apply_preference(spec, preferred or detect_preference(question), rows)
+
+
+def _apply_preference(spec: dict | None, preferred: str | None, rows: list[list]) -> dict | None:
+    if not spec or not preferred:
+        return spec
+    if preferred == "pie":
+        # 饼图要求单一数值序列、且类别不能太多
+        if len(spec.get("y") or []) == 1 and len(rows) <= 12:
+            spec["type"] = "pie"
+    elif preferred in {"bar", "line"}:
+        if spec.get("x"):
+            spec["type"] = preferred
+    return spec
+
+
+def _recommend_default(columns: list[str], rows: list[list], question: str = "") -> dict | None:
     if not rows or not columns:
         return None
 

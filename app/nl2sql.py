@@ -11,7 +11,7 @@ import time
 from typing import Callable
 
 from app import store
-from app.chart import recommend
+from app.chart import detect_preference, recommend
 from app.config import get_settings
 from app.duck import QueryError, QueryTimeout, execute
 from app.guard import validate
@@ -181,7 +181,8 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     if verdict["level"] != "ok":
         explanation = (explanation + "`n`n⚠ " + verdict["summary_cn"]).strip()
 
-    chart = recommend(result["columns"], result["rows"], question)
+    chart = recommend(result["columns"], result["rows"], question,
+                       preferred=detect_preference(question))
     record("chart", f"推荐图表：{chart['type'] if chart else '表格'}", {"chart": chart})
 
     latency_ms = int((time.perf_counter() - started) * 1000)
