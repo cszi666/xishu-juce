@@ -51,7 +51,10 @@ button{font:inherit;cursor:pointer}
 .section-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);letter-spacing:.5px}
 .source-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
 .source-empty,.trace-empty{font-size:12px;color:#9aa5b6;line-height:1.7;padding:6px 2px}
-.ds-card{width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 12px;transition:.15s}
+.ds-card{position:relative;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 30px 10px 12px;transition:.15s;cursor:pointer}
+.ds-del{position:absolute;top:6px;right:6px;width:18px;height:18px;line-height:16px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#94a3b8;font-size:14px;cursor:pointer;opacity:0;transition:.15s}
+.ds-card:hover .ds-del{opacity:1}
+.ds-del:hover{background:#fee2e2;border-color:#fecaca;color:#dc2626}
 .ds-card:hover{border-color:#c8d6ec;background:#fafcff}
 .ds-card.active{border-color:var(--brand);background:var(--brand-weak);box-shadow:inset 0 0 0 1px var(--brand)}
 .ds-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -398,8 +401,22 @@ async function loadHealth() {
     status.title = '模型：' + (data.model || '未知');
   } catch (err) { dot.className = 'dot off'; text.textContent = '未连接'; status.title = '健康检查失败：' + (err.message || '网络错误'); }
 }
-async function loadSources(selectId) {
-  const res = await apiFetch('/api/datasources'); if (!res.ok) throw new Error('HTTP ' + res.status);
+async function deleteSource(id) {
+  const ds = state.sources.find((s) => s.id === id);
+  const name = (ds && ds.name) || id;
+  if (!window.confirm('确定删除数据源「' + name + '」吗？\n数据库文件会一并删除，不可恢复。')) return;
+  try {
+    const res = await apiFetch('/api/datasources/' + encodeURIComponent(id), { method: 'DELETE' });
+    let data = null; try { data = await res.json(); } catch (_) { /* 忽略 */ }
+    if (!res.ok) throw new Error((data && data.detail) || ('HTTP ' + res.status));
+    state.sources = state.sources.filter((s) => s.id !== id);
+    if (state.current && state.current.id === id) { state.current = null; resetHeader(); }
+    renderSources();
+    if (state.sources.length) selectSource(state.sources[0].id); else resetHeader();
+    addSystem('已删除数据源：' + name);
+  } catch (err) { addSystem('删除失败：' + (err.message || '网络错误'), 'error'); }
+}
+async function loadSources(selectId) {  const res = await apiFetch('/api/datasources'); if (!res.ok) throw new Error('HTTP ' + res.status);
   const data = await res.json(); state.sources = Array.isArray(data.items) ? data.items : [];
   if (selectId && state.sources.some((s) => s.id === selectId)) selectSource(selectId);
   else if (state.current && state.sources.some((s) => s.id === state.current.id)) selectSource(state.current.id);
@@ -425,7 +442,7 @@ function renderSources() {
   list.innerHTML = state.sources.map((ds) => {
     const active = state.current && state.current.id === ds.id ? ' active' : '';
     const names = (ds.tables || []).map((t) => t.name).filter(Boolean).join(', ') || '暂无表';
-    return `<button class="ds-card${active}" data-id="${esc(ds.id)}" type="button"><div class="ds-name">${esc(ds.name || ds.id)}</div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></button>`;
+    return `<div class="ds-card${active}" data-id="${esc(ds.id)}" role="button" tabindex="0"><button class="ds-del" data-del="${esc(ds.id)}" type="button" title="删除该数据源">×</button><div class="ds-name">${esc(ds.name || ds.id)}</div><div class="ds-sub" title="${esc(names)}">${esc(names)} · ${nf(tableRows(ds))} 行</div></div>`;
   }).join('');
 }
 /* ===== 3. 上传数据源（点击 / 拖拽） ===== */
@@ -1094,7 +1111,11 @@ function bindEvents() {
     event.preventDefault(); left.classList.remove('dragging');
     const file = event.dataTransfer.files && event.dataTransfer.files[0]; if (file) uploadFile(file);
   });
-  $('#sourceList').addEventListener('click', (event) => { const card = event.target.closest('.ds-card'); if (card) selectSource(card.dataset.id); });
+  $('#sourceList').addEventListener('click', (event) => {
+    const del = event.target.closest('.ds-del');
+    if (del) { event.stopPropagation(); deleteSource(del.dataset.del); return; }
+    const card = event.target.closest('.ds-card'); if (card) selectSource(card.dataset.id);
+  });
   $$('.tab').forEach((tab) => tab.addEventListener('click', () => activateTab(tab.dataset.tab)));
   $('#rightCollapse').addEventListener('click', collapseRight);
   $('#railExpand').addEventListener('click', expandRight);
