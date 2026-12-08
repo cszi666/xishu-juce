@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.duck import QueryError, QueryTimeout, execute
 from app.guard import validate
 from app.llm import LLMError, estimate_cost, get_llm
+from app.verify import verify
 
 Emit = Callable[[dict], None]
 
@@ -162,6 +163,12 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
                          latency, tokens, estimate_cost(tokens["prompt"], tokens["completion"]), steps)
         raise PipelineError(f"连续 {attempts} 次未能得到可执行结果：{last_error or '未知错误'}")
 
+    # --- 结果自检（验证层）----------------------------------------------
+    verdict = verify(ds, sql, result, question)
+    record("verify", f"结果自检：{verdict['summary_cn']}",
+           {"level": verdict["level"], "findings": verdict["findings"]})
+    answer_status = "suspect" if verdict["level"] == "block" else "ok"
+
     # --- 结论 ------------------------------------------------------------
     t = time.perf_counter()
     try:
@@ -171,13 +178,16 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
     tokens["prompt"] += 0
     record("explain", "已生成结论", {}, int((time.perf_counter() - t) * 1000))
 
+    if verdict["level"] != "ok":
+        explanation = (explanation + "`n`n⚠ " + verdict["summary_cn"]).strip()
+
     chart = recommend(result["columns"], result["rows"], question)
     record("chart", f"推荐图表：{chart['type'] if chart else '表格'}", {"chart": chart})
 
     latency_ms = int((time.perf_counter() - started) * 1000)
     cost = estimate_cost(tokens["prompt"], tokens["completion"])
     trace_id = store.new_id("tr")
-    store.save_trace(trace_id, ds["id"], question, sql, "ok", latency_ms, tokens, cost, steps)
+    store.save_trace(trace_id, ds["id"], question, sql, answer_status, latency_ms, tokens, cost, steps)
 
     return {
         "trace_id": trace_id,
@@ -194,5 +204,7 @@ def run_pipeline(ds: dict, question: str, emit: Emit | None = None) -> dict:
         "tokens": tokens,
         "cost_usd": round(cost, 6),
         "attempts": attempts,
+        "status": answer_status,
+        "verification": verdict,
         "steps": steps,
     }

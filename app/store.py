@@ -147,6 +147,12 @@ def _db():
     with _LOCK:
         if _conn is None:
             _connect()
+        elif _backend == "mysql":
+            try:
+                _conn.ping(reconnect=True)
+            except Exception:  # noqa: BLE001 - 连接已断开就重建
+                _conn = None
+                _connect()
         return _conn
 
 

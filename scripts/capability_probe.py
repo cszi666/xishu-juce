@@ -46,7 +46,7 @@ def main() -> int:
         f"数据文件：{csv_path.name}",
         f"表结构：{table['name']} / {table['rows']} 行 / {len(table['columns'])} 列",
         "",
-        f"{'类别':<16}{'状态':<12}{'行数':>4}  {'耗时':>6}  问题",
+        f"{'类别':<16}{'状态':<12}{'行数':>4}  {'耗时':>6}  {'自检':<6}  问题",
         "-" * 78,
     ]
 
@@ -69,10 +69,13 @@ def main() -> int:
         data = last["data"]
         status = data.get("status", "ok")
         label = {"ok": "已作答", "unsupported": "拒绝作答"}.get(status, status)
-        lines.append(f"{kind:<16}{label:<12}{data['row_count']:>4}  {data['latency_ms']:>4}ms  {question}")
+        vlevel = (data.get("verification") or {}).get("level", "-")
+        lines.append(f"{kind:<16}{label:<12}{data['row_count']:>4}  {data['latency_ms']:>4}ms  {vlevel:<6}  {question}")
         detail.append({"kind": kind, "question": question, "status": status,
                        "sql": data["sql"], "rows": data["rows"][:3],
                        "columns": data["columns"], "attempts": data["attempts"],
+                       "verification": (data.get("verification") or {}).get("level"),
+                       "findings": [f["code"] for f in (data.get("verification") or {}).get("findings", [])],
                        "explanation": data["explanation"]})
 
     lines.append("")
