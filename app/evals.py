@@ -17,6 +17,7 @@ from app import store
 from app.config import get_settings
 from app.duck import QueryError, execute
 from app.guard import validate
+from app.evalgen import load_generated
 from app.nl2sql import PipelineError, run_pipeline
 
 _running: dict[str, threading.Thread] = {}
@@ -125,7 +126,10 @@ def same_result(a: dict, b: dict) -> bool:
 def run_eval(run_id: str, ds: dict) -> None:
     ds_tables = [t["name"] for t in ds["profile"]["tables"]]
     # 同一份评测集里可能有多张表的用例，只跑与当前数据源相关的
-    cases = [c for c in load_cases() if any(t in (c.get("gold_sql") or "") for t in ds_tables)]
+    # 内置评测集（按表名匹配）+ 为该数据源自动生成/上传的用例
+    file_cases = [c for c in load_cases() if any(t in (c.get("gold_sql") or "") for t in ds_tables)]
+    gen_cases = [c for c in load_generated(ds["id"]) if any(t in (c.get("gold_sql") or "") for t in ds_tables)]
+    cases = file_cases + gen_cases
     total = len(cases)
     passed = 0
     failures = []
