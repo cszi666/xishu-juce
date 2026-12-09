@@ -219,7 +219,8 @@ body.auth-pending .login-overlay{display:flex}
 .modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line);flex:none}
 .modal-head h2{margin:0;font-size:16px}
 .modal-body{padding:20px;overflow-y:auto}
-.eval-cases{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 16px;border-bottom:1px solid var(--line);background:#f8fafc;font-size:12.5px;color:#64748b}
+.eval-toolbar{display:flex;align-items:center;gap:10px;padding:10px 16px 0}
+.eval-hint{font-size:12px;color:#94a3b8}.eval-cases{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 16px;border-bottom:1px solid var(--line);background:#f8fafc;font-size:12.5px;color:#64748b}
 .eval-cases-tip b{color:var(--brand);font-size:13px}.eval-loading{color:var(--muted);font-size:13px;padding:24px 0;text-align:center}
 .eval-empty{text-align:center;padding:34px 0}
 .eval-empty p{color:var(--muted);margin:0 0 16px;font-size:14px}
@@ -792,6 +793,15 @@ function finishStream(data) {
   if (data.conversation_id) state.conversationId = data.conversation_id;
   if (data.sql) setSql(data.sql);
   renderAiMessage(data);
+  // 输入框里说"评测"：直接打开评测报告并开始轮询
+  if (data.status === 'eval') {
+    setTimeout(() => {
+      $('#evalBody').innerHTML = '<div class="eval-loading">评测进行中…</div>';
+      if (!$('#evalModal').classList.contains('open')) $('#evalModal').classList.add('open');
+      refreshEvalCases();
+      if (data.run_id) { renderEvalRunning(0); pollEval(data.run_id); }
+    }, 200);
+  }
 }
 
 function renderTrace() {
@@ -814,7 +824,7 @@ function renderAiMessage(data) {
 function renderResult(msg) {
   const data = msg._data, spec = msg._chartSpec, wrap = msg._resultWrap;
   if (msg._chart) { try { msg._chart.dispose(); } catch (_) { /* 忽略 */ } msg._chart = null; }
-  if (data.status === 'explain') { wrap.innerHTML = ''; return; }
+  if (data.status === 'explain' || data.status === 'eval') { wrap.innerHTML = ''; return; }
   if (!Number(data.row_count)) { wrap.innerHTML = '<div class="empty-result">没有查到数据</div>' + metricsBar(msg); return; }
   const echartsMissing = typeof echarts === 'undefined';
   const hasChart = spec && !echartsMissing;
@@ -1115,7 +1125,10 @@ function renderEvalReport(data, target) {
     const sql = failure.sql ? String(failure.sql) : '', shown = sql.length > 80 ? sql.slice(0, 80) + '…' : sql;
     return `<div class="failure"><div class="failure-q">${esc(failure.question || '（无问题）')}</div><div class="failure-err">${esc(failure.error || '未知错误')}</div>${sql ? `<div class="failure-sql">${esc(shown)}</div>` : ''}</div>`;
   }).join('') : '<div class="eval-empty-sub">全部通过，没有失败用例。</div>';
-  (target || $('#evalBody')).innerHTML = `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
+  const rerun = '<div class="eval-toolbar"><button class="btn primary" id="evalRerun" type="button">重新评测</button><span class="eval-hint">重跑会使用当前数据源的用例（含自动生成）</span></div>';
+  (target || $('#evalBody')).innerHTML = rerun + `<div class="accuracy"><span class="accuracy-num">${(rate * 100).toFixed(1)}%</span><span class="accuracy-label">准确率（Execution Accuracy）</span></div><div class="metric-cards">${metrics}</div>${groups ? '<div class="eval-section-title">分组准确率</div>' + groups : ''}<div class="eval-section-title">失败用例（${failures.length}）</div>${failHtml}`;
+  const rerunBtn = (target || document).querySelector("#evalRerun");
+  if (rerunBtn) rerunBtn.onclick = () => startEval(rerunBtn);
 }
 /* ===== 9. 统计分析面板 ===== */
 const STATS_EXCLUDE = new Set(['chart', 'summary_cn', 'warnings', 'kind', 'groups', 'columns', 'coefs', 'table_2x2',

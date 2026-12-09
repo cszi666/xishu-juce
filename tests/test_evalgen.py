@@ -70,3 +70,34 @@ def test_eval_run_rejects_zero_cases():
     resp = client.post("/api/eval/run", json={"datasource_id": ds_id})
     assert resp.status_code == 400
     assert "生成用例" in resp.json()["detail"]
+
+
+def test_eval_command_detection():
+    from app.api.chat import is_eval_command
+    assert is_eval_command("评测")
+    assert is_eval_command("跑个评测")
+    assert is_eval_command("开始评测。")
+    assert not is_eval_command("各区域的金额")
+    assert not is_eval_command("评测一下各个区域的销售情况")
+
+
+def test_chat_eval_command_streams_run_id():
+    """在输入框里说"评测"，应返回 status=eval 和 run_id。"""
+    import json
+
+    ds_id = _upload("gen_chat.csv", CSV)
+    client.post("/api/eval/autogen", json={"datasource_id": ds_id, "limit": 6})
+
+    events = []
+    with client.stream("POST", "/api/chat",
+                       json={"datasource_id": ds_id, "question": "评测"}) as resp:
+        for line in resp.iter_lines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+
+    done = [e for e in events if e.get("event") == "done"]
+    assert done, events
+    data = done[-1]["data"]
+    assert data["status"] == "eval"
+    assert data.get("run_id")
+    assert "评测" in data["explanation"]
